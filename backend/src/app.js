@@ -5,8 +5,12 @@ const customerRoutes = require('./modules/customers/customer.routes');
 const accountRoutes = require('./modules/accounts/account.routes'); 
 const transferRoutes = require('./modules/transfers/transfer.routes');
 const authRoutes = require('./modules/auth/auth.routes');
+const cors = require('cors');
 
 const app = express();
+app.use(cors({
+    origin: 'http://localhost:5173'
+}));
 
 app.use(express.json());
 app.use('/api/customers', customerRoutes);
