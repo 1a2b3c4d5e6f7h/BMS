@@ -10,7 +10,12 @@ function App() {
     }
       
 
-    return <Dashboard user={session.user} />;
+   return (
+    <Dashboard
+        user={session.user}
+        token={session.token}
+    />
+);
 }
 
 export default App;
