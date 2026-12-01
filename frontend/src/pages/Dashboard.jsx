@@ -1,16 +1,17 @@
+
 import { useEffect, useState } from 'react';
 import AccountSummary from '../components/AccountSummary';
 
 function Dashboard({ user, token }) {
-    const [account, setAccount] = useState(null);
+    const [accounts, setAccounts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
     useEffect(() => {
-        async function fetchAccount() {
+        async function fetchAccounts() {
             try {
                 const response = await fetch(
-                    'http://localhost:3001/api/accounts/12/balance',
+                    `http://localhost:3001/api/customers/${user.customer_id}/accounts`,
                     {
                         method: 'GET',
                         headers: {
@@ -23,11 +24,11 @@ function Dashboard({ user, token }) {
 
                 if (!response.ok) {
                     throw new Error(
-                        result.message || 'Failed to retrieve account.'
+                        result.message || 'Failed to retrieve accounts.'
                     );
                 }
 
-                setAccount(result.data);
+                setAccounts(result.data);
 
             } catch (error) {
                 setError(error.message);
@@ -36,12 +37,12 @@ function Dashboard({ user, token }) {
             }
         }
 
-        fetchAccount();
+        fetchAccounts();
 
-    }, [token]);
+    }, [token, user.customer_id]);
 
     if (loading) {
-        return <p>Loading account information...</p>;
+        return <p>Loading your accounts...</p>;
     }
 
     if (error) {
@@ -51,13 +52,21 @@ function Dashboard({ user, token }) {
     return (
         <main>
             <h1>Bank Management System</h1>
-
             <h2>Welcome, {user.email}</h2>
 
-            <AccountSummary
-                balance={account.balance}
-                accountNumber={account.account_number}
-            />
+            <h2>Your Accounts</h2>
+
+            {accounts.length === 0 ? (
+                <p>You don't have any accounts yet.</p>
+            ) : (
+                accounts.map((account) => (
+                    <AccountSummary
+                        key={account.account_id}
+                        balance={account.balance}
+                        accountNumber={account.account_number}
+                    />
+                ))
+            )}
         </main>
     );
 }
