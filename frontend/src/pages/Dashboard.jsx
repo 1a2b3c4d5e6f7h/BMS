@@ -6,7 +6,7 @@ function Dashboard({ user, token }) {
     const [accounts, setAccounts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-
+    const [selectedAccount, setSelectedAccount] = useState(null);
     useEffect(() => {
         async function fetchAccounts() {
             try {
@@ -56,19 +56,33 @@ function Dashboard({ user, token }) {
 
             <h2>Your Accounts</h2>
 
-            {accounts.length === 0 ? (
-                <p>You don't have any accounts yet.</p>
-            ) : (
-                accounts.map((account) => (
-                    <AccountSummary
-                        key={account.account_id}
-                        balance={account.balance}
-                        accountNumber={account.account_number}
-                    />
-                ))
-            )}
+           
+{accounts.length === 0 ? (
+    <p>You don't have any accounts yet.</p>
+) : (
+    <>
+        {accounts.map((account) => (
+            <button
+                key={account.account_id}
+                type="button"
+                onClick={() => setSelectedAccount(account)}
+            >
+                {account.account_number}
+            </button>
+        ))}
+
+        {selectedAccount && (
+            <AccountSummary
+                balance={selectedAccount.balance}
+                accountNumber={selectedAccount.account_number}
+            />
+        )}
+    </>
+)}
+
+
         </main>
     );
 }
 
-export default Dashboard;
+export default Dashboard; 
