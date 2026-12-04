@@ -10,8 +10,12 @@ function Dashboard({ user, token }) {
     const [loading, setLoading] = useState(true);
     const [summaryLoading, setSummaryLoading] = useState(false);
 
+    const [transactions, setTransactions] = useState([]);
+    const [transactionsLoading, setTransactionsLoading] = useState(false);
+
     const [error, setError] = useState('');
     const [summaryError, setSummaryError] = useState('');
+    const [transactionsError, setTransactionsError] = useState('');
 
     // Retrieve all accounts belonging to the logged-in customer.
     useEffect(() => {
@@ -96,6 +100,51 @@ function Dashboard({ user, token }) {
         fetchAccountSummary();
 
     }, [accountId, token]);
+    // Retrieve the selected account's transactions from the backend.
+    useEffect(() => {
+    if (!accountId) {
+        setTransactions([]);
+        setTransactionsError('');
+        setTransactionsLoading(false);
+        return;
+    }
+
+    async function fetchTransactions() {
+        setTransactionsLoading(true);
+        setTransactionsError('');
+        setTransactions([]);
+
+        try {
+            const response = await fetch(
+                `http://localhost:3001/api/accounts/${accountId}/transactions`,
+                {
+                    method: 'GET',
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message || 'Failed to retrieve transactions.'
+                );
+            }
+
+            setTransactions(result.data);
+
+        } catch (error) {
+            setTransactionsError(error.message);
+        } finally {
+            setTransactionsLoading(false);
+        }
+    }
+
+    fetchTransactions();
+
+}, [accountId, token]);
 
     if (loading) {
         return <p>Loading accounts...</p>;
@@ -143,6 +192,38 @@ function Dashboard({ user, token }) {
                     )}
                 </section>
             )}
+            {selectedAccount && (
+    <section>
+        <h2>Transaction History</h2>
+
+        {transactionsLoading && (
+            <p>Loading transactions...</p>
+        )}
+
+        {transactionsError && (
+            <p>{transactionsError}</p>
+        )}
+
+        {!transactionsLoading &&
+            !transactionsError &&
+            transactions.length === 0 && (
+                <p>No transactions found.</p>
+            )}
+
+        {transactions.map((transaction) => (
+            <article key={transaction.transaction_id}>
+                <p>Type: {transaction.transaction_type}</p>
+                <p>Amount: {transaction.amount}</p>
+                <p>Status: {transaction.status}</p>
+                <p>
+                    Date: {new Date(
+                        transaction.created_at
+                    ).toLocaleString()}
+                </p>
+            </article>
+        ))}
+    </section>
+)}
         </main>
     );
 }
