@@ -18,6 +18,10 @@ function Dashboard({ user, token }) {
     const [depositAmount, setDepositAmount] = useState('');
     const [depositLoading, setDepositLoading] = useState(false);
     const [depositMessage, setDepositMessage] = useState('');
+//  State variables for managing withdraw operations.
+    const [withdrawAmount, setWithdrawAmount] = useState('');
+    const [withdrawLoading, setWithdrawLoading] = useState(false);
+    const [withdrawMessage, setWithdrawMessage] = useState('');
 // state variables for managing Errors
     const [error, setError] = useState('');
     const [summaryError, setSummaryError] = useState('');
@@ -26,6 +30,7 @@ function Dashboard({ user, token }) {
     async function handleDeposit() {
     const amount = Number(depositAmount);
 
+// Validate the deposit amount.
     if (!Number.isFinite(amount) || amount <= 0) {
         setDepositMessage('Enter a valid deposit amount.');
         return;
@@ -104,6 +109,90 @@ function Dashboard({ user, token }) {
         setDepositMessage(error.message);
     } finally {
         setDepositLoading(false);
+    }
+}
+// Function for handling withdrawal from the selected account.
+async function handleWithdraw() {
+    const amount = Number(withdrawAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        setWithdrawMessage('Enter a valid withdrawal amount.');
+        return;
+    }
+
+    setWithdrawLoading(true);
+    setWithdrawMessage('');
+
+    try {
+        const response = await fetch(
+            `http://localhost:3001/api/accounts/${accountId}/withdraw`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    amount: withdrawAmount
+                })
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.message || 'Withdrawal failed.'
+            );
+        }
+
+        setWithdrawMessage(result.message);
+        setWithdrawAmount('');
+
+        // Refresh account summary.
+        const summaryResponse = await fetch(
+            `http://localhost:3001/api/accounts/${accountId}/summary`,
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        const summaryResult = await summaryResponse.json();
+
+        if (!summaryResponse.ok) {
+            throw new Error(
+                summaryResult.message || 'Failed to refresh account summary.'
+            );
+        }
+
+        setAccountSummary(summaryResult.data);
+
+        // Refresh transaction history.
+        const transactionResponse = await fetch(
+            `http://localhost:3001/api/accounts/${accountId}/transactions`,
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        const transactionResult = await transactionResponse.json();
+
+        if (!transactionResponse.ok) {
+            throw new Error(
+                transactionResult.message || 'Failed to refresh transactions.'
+            );
+        }
+
+        setTransactions(transactionResult.data);
+
+    } catch (error) {
+        setWithdrawMessage(error.message);
+    } finally {
+        setWithdrawLoading(false);
     }
 }
 // Retrieve all accounts belonging to the logged-in customer.
@@ -273,6 +362,7 @@ function Dashboard({ user, token }) {
             )}
 
             {selectedAccount && (
+    // ....conditional rendering for account summary
                 <section>
                     <h2>Selected Account</h2>
 
@@ -290,6 +380,7 @@ function Dashboard({ user, token }) {
                 </section>
             )}
             {selectedAccount && (
+    // ....conditional rendering for transaction history and deposit form
     <section>
         <h2>Transaction History</h2>
 
@@ -319,6 +410,7 @@ function Dashboard({ user, token }) {
                 </p>
             </article>
         ))}
+ {/* ...conditional rendering for deposit form */}
         <section>
     <h2>Make a Deposit</h2>
 
@@ -340,8 +432,35 @@ function Dashboard({ user, token }) {
 {depositMessage && (
     <p>{depositMessage}</p>
 )}
+       </section>
+
+{/* ...conditional rendering for withdraw form */}
+    <section>
+    <h2>Withdraw Funds</h2>
+
+    <input
+        type="number"
+        min="0.01"
+        step="0.01"
+        value={withdrawAmount}
+        onChange={(event) => setWithdrawAmount(event.target.value)}
+        placeholder="Enter withdrawal amount"
+    />
+
+   <button
+    onClick={handleWithdraw}
+    disabled={withdrawLoading || !accountId}
+>
+    {withdrawLoading ? 'Processing...' : 'Withdraw'}
+</button>
+
+    {withdrawMessage && (
+        <p>{withdrawMessage}</p>
+    )}
 </section>
-    </section>
+
+      
+ </section>
 )}
         </main>
     );
