@@ -108,7 +108,7 @@ function Dashboard({ user, token }) {
         setTransactionsLoading(false);
         return;
     }
-
+ const controller = new AbortController();
     async function fetchTransactions() {
         setTransactionsLoading(true);
         setTransactionsError('');
@@ -121,7 +121,8 @@ function Dashboard({ user, token }) {
                     method: 'GET',
                     headers: {
                         Authorization: `Bearer ${token}`
-                    }
+                    },
+                    signal: controller.signal
                 }
             );
 
@@ -136,13 +137,20 @@ function Dashboard({ user, token }) {
             setTransactions(result.data);
 
         } catch (error) {
-            setTransactionsError(error.message);
+            if (error.name !== 'AbortError') {
+                setTransactionsError(error.message);
+            }
         } finally {
-            setTransactionsLoading(false);
+            if (!controller.signal.aborted) {
+                setTransactionsLoading(false);
+            }
         }
     }
-
     fetchTransactions();
+
+    return () => {
+        controller.abort();
+    };
 
 }, [accountId, token]);
 
