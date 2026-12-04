@@ -3,21 +3,110 @@ import { useEffect, useState } from 'react';
 import AccountSummary from '../components/AccountSummary';
 
 function Dashboard({ user, token }) {
+
+//  State variables for managing accounts, selected account, and account summary.
     const [accounts, setAccounts] = useState([]);
     const [selectedAccount, setSelectedAccount] = useState(null);
     const [accountSummary, setAccountSummary] = useState(null);
-
+//  State variables for managing loading state
     const [loading, setLoading] = useState(true);
     const [summaryLoading, setSummaryLoading] = useState(false);
-
+//  State variables for managing transactions and deposit operations.
     const [transactions, setTransactions] = useState([]);
     const [transactionsLoading, setTransactionsLoading] = useState(false);
-
+ //  State variables for managing deposit operations.   
+    const [depositAmount, setDepositAmount] = useState('');
+    const [depositLoading, setDepositLoading] = useState(false);
+    const [depositMessage, setDepositMessage] = useState('');
+// state variables for managing Errors
     const [error, setError] = useState('');
     const [summaryError, setSummaryError] = useState('');
     const [transactionsError, setTransactionsError] = useState('');
+// ..function for applying deposit to the selected account.  
+    async function handleDeposit() {
+    const amount = Number(depositAmount);
 
-    // Retrieve all accounts belonging to the logged-in customer.
+    if (!Number.isFinite(amount) || amount <= 0) {
+        setDepositMessage('Enter a valid deposit amount.');
+        return;
+    }
+
+    setDepositLoading(true);
+    setDepositMessage('');
+
+    try {
+        const response = await fetch(
+            `http://localhost:3001/api/accounts/${accountId}/deposit`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    amount: depositAmount
+                })
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.message || 'Deposit failed.'
+            );
+        }
+
+        setDepositMessage(result.message);
+        setDepositAmount('');
+
+        // Refresh the account summary.
+        const summaryResponse = await fetch(
+            `http://localhost:3001/api/accounts/${accountId}/summary`,
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        const summaryResult = await summaryResponse.json();
+
+        if (!summaryResponse.ok) {
+            throw new Error(
+                summaryResult.message || 'Failed to refresh account summary.'
+            );
+        }
+
+        setAccountSummary(summaryResult.data);
+
+        // Refresh transaction history.
+        const transactionResponse = await fetch(
+            `http://localhost:3001/api/accounts/${accountId}/transactions`,
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        const transactionResult = await transactionResponse.json();
+
+        if (!transactionResponse.ok) {
+            throw new Error(
+                transactionResult.message || 'Failed to refresh transactions.'
+            );
+        }
+
+        setTransactions(transactionResult.data);
+
+    } catch (error) {
+        setDepositMessage(error.message);
+    } finally {
+        setDepositLoading(false);
+    }
+}
+// Retrieve all accounts belonging to the logged-in customer.
     useEffect(() => {
         async function fetchAccounts() {
             try {
@@ -230,6 +319,28 @@ function Dashboard({ user, token }) {
                 </p>
             </article>
         ))}
+        <section>
+    <h2>Make a Deposit</h2>
+
+    <input
+        type="number"
+        min="0.01"
+        step="0.01"
+        value={depositAmount}
+        onChange={(event) => setDepositAmount(event.target.value)}
+        placeholder="Enter deposit amount"
+    />
+
+    <button
+    onClick={handleDeposit}
+    disabled={depositLoading || !accountId}
+>
+    {depositLoading ? 'Processing...' : 'Deposit'}
+</button>
+{depositMessage && (
+    <p>{depositMessage}</p>
+)}
+</section>
     </section>
 )}
         </main>
