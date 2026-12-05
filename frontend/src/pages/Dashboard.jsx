@@ -1,202 +1,56 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AccountSummary from '../components/AccountSummary';
 
 function Dashboard({ user, token }) {
+    // ==========================================
+    // 1. STATE VARIABLES
+    // ==========================================
 
-//  State variables for managing accounts, selected account, and account summary.
+    // Accounts and selected account
     const [accounts, setAccounts] = useState([]);
     const [selectedAccount, setSelectedAccount] = useState(null);
     const [accountSummary, setAccountSummary] = useState(null);
-//  State variables for managing loading state
+
+    // Loading states
     const [loading, setLoading] = useState(true);
     const [summaryLoading, setSummaryLoading] = useState(false);
-//  State variables for managing transactions and deposit operations.
-    const [transactions, setTransactions] = useState([]);
     const [transactionsLoading, setTransactionsLoading] = useState(false);
- //  State variables for managing deposit operations.   
+
+    // Transaction history
+    const [transactions, setTransactions] = useState([]);
+
+    // Deposit states
     const [depositAmount, setDepositAmount] = useState('');
     const [depositLoading, setDepositLoading] = useState(false);
     const [depositMessage, setDepositMessage] = useState('');
-//  State variables for managing withdraw operations.
+
+    // Withdrawal states
     const [withdrawAmount, setWithdrawAmount] = useState('');
     const [withdrawLoading, setWithdrawLoading] = useState(false);
     const [withdrawMessage, setWithdrawMessage] = useState('');
-// state variables for managing Errors
+
+    // Error states
     const [error, setError] = useState('');
     const [summaryError, setSummaryError] = useState('');
     const [transactionsError, setTransactionsError] = useState('');
-// ..function for applying deposit to the selected account.  
-    async function handleDeposit() {
-    const amount = Number(depositAmount);
 
-// Validate the deposit amount.
-    if (!Number.isFinite(amount) || amount <= 0) {
-        setDepositMessage('Enter a valid deposit amount.');
-        return;
-    }
+    // ID of the currently selected account
+    const accountId = selectedAccount?.account_id;
 
-    setDepositLoading(true);
-    setDepositMessage('');
+    // Keeps track of the latest selected account ID.
+    // This helps prevent outdated requests from updating the wrong account's UI.
+    const selectedAccountIdRef = useRef(accountId);
+    selectedAccountIdRef.current = accountId;
 
-    try {
-        const response = await fetch(
-            `http://localhost:3001/api/accounts/${accountId}/deposit`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    amount: depositAmount
-                })
-            }
-        );
 
-        const result = await response.json();
+    // ==========================================
+    // 2. FETCH CUSTOMER ACCOUNTS
+    // ==========================================
 
-        if (!response.ok) {
-            throw new Error(
-                result.message || 'Deposit failed.'
-            );
-        }
-
-        setDepositMessage(result.message);
-        setDepositAmount('');
-
-        // Refresh the account summary.
-        const summaryResponse = await fetch(
-            `http://localhost:3001/api/accounts/${accountId}/summary`,
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            }
-        );
-
-        const summaryResult = await summaryResponse.json();
-
-        if (!summaryResponse.ok) {
-            throw new Error(
-                summaryResult.message || 'Failed to refresh account summary.'
-            );
-        }
-
-        setAccountSummary(summaryResult.data);
-
-        // Refresh transaction history.
-        const transactionResponse = await fetch(
-            `http://localhost:3001/api/accounts/${accountId}/transactions`,
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            }
-        );
-
-        const transactionResult = await transactionResponse.json();
-
-        if (!transactionResponse.ok) {
-            throw new Error(
-                transactionResult.message || 'Failed to refresh transactions.'
-            );
-        }
-
-        setTransactions(transactionResult.data);
-
-    } catch (error) {
-        setDepositMessage(error.message);
-    } finally {
-        setDepositLoading(false);
-    }
-}
-// Function for handling withdrawal from the selected account.
-async function handleWithdraw() {
-    const amount = Number(withdrawAmount);
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-        setWithdrawMessage('Enter a valid withdrawal amount.');
-        return;
-    }
-
-    setWithdrawLoading(true);
-    setWithdrawMessage('');
-
-    try {
-        const response = await fetch(
-            `http://localhost:3001/api/accounts/${accountId}/withdraw`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    amount: withdrawAmount
-                })
-            }
-        );
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(
-                result.message || 'Withdrawal failed.'
-            );
-        }
-
-        setWithdrawMessage(result.message);
-        setWithdrawAmount('');
-
-        // Refresh account summary.
-        const summaryResponse = await fetch(
-            `http://localhost:3001/api/accounts/${accountId}/summary`,
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            }
-        );
-
-        const summaryResult = await summaryResponse.json();
-
-        if (!summaryResponse.ok) {
-            throw new Error(
-                summaryResult.message || 'Failed to refresh account summary.'
-            );
-        }
-
-        setAccountSummary(summaryResult.data);
-
-        // Refresh transaction history.
-        const transactionResponse = await fetch(
-            `http://localhost:3001/api/accounts/${accountId}/transactions`,
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            }
-        );
-
-        const transactionResult = await transactionResponse.json();
-
-        if (!transactionResponse.ok) {
-            throw new Error(
-                transactionResult.message || 'Failed to refresh transactions.'
-            );
-        }
-
-        setTransactions(transactionResult.data);
-
-    } catch (error) {
-        setWithdrawMessage(error.message);
-    } finally {
-        setWithdrawLoading(false);
-    }
-}
-// Retrieve all accounts belonging to the logged-in customer.
     useEffect(() => {
+        const controller = new AbortController();
+
         async function fetchAccounts() {
             try {
                 const response = await fetch(
@@ -205,7 +59,8 @@ async function handleWithdraw() {
                         method: 'GET',
                         headers: {
                             Authorization: `Bearer ${token}`
-                        }
+                        },
+                        signal: controller.signal
                     }
                 );
 
@@ -220,20 +75,29 @@ async function handleWithdraw() {
                 setAccounts(result.data);
 
             } catch (error) {
-                setError(error.message);
+                if (error.name !== 'AbortError') {
+                    setError(error.message);
+                }
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
             }
         }
 
         fetchAccounts();
 
+        return () => {
+            controller.abort();
+        };
+
     }, [token, user.customer_id]);
 
-    // Get the ID of the currently selected account.
-    const accountId = selectedAccount?.account_id;
 
-    // Retrieve the selected account's summary from the backend.
+    // ==========================================
+    // 3. FETCH SELECTED ACCOUNT SUMMARY
+    // ==========================================
+
     useEffect(() => {
         if (!accountId) {
             setAccountSummary(null);
@@ -241,6 +105,8 @@ async function handleWithdraw() {
             setSummaryLoading(false);
             return;
         }
+
+        const controller = new AbortController();
 
         async function fetchAccountSummary() {
             setSummaryLoading(true);
@@ -254,7 +120,8 @@ async function handleWithdraw() {
                         method: 'GET',
                         headers: {
                             Authorization: `Bearer ${token}`
-                        }
+                        },
+                        signal: controller.signal
                     }
                 );
 
@@ -269,38 +136,175 @@ async function handleWithdraw() {
                 setAccountSummary(result.data);
 
             } catch (error) {
-                setSummaryError(error.message);
+                if (error.name !== 'AbortError') {
+                    setSummaryError(error.message);
+                }
             } finally {
-                setSummaryLoading(false);
+                if (!controller.signal.aborted) {
+                    setSummaryLoading(false);
+                }
             }
         }
 
         fetchAccountSummary();
 
-    }, [accountId, token]);
-    // Retrieve the selected account's transactions from the backend.
-    useEffect(() => {
-    if (!accountId) {
-        setTransactions([]);
-        setTransactionsError('');
-        setTransactionsLoading(false);
-        return;
-    }
- const controller = new AbortController();
-    async function fetchTransactions() {
-        setTransactionsLoading(true);
-        setTransactionsError('');
-        setTransactions([]);
+        return () => {
+            controller.abort();
+        };
 
-        try {
-            const response = await fetch(
-                `http://localhost:3001/api/accounts/${accountId}/transactions`,
+    }, [accountId, token]);
+
+
+    // ==========================================
+    // 4. FETCH SELECTED ACCOUNT TRANSACTIONS
+    // ==========================================
+
+    useEffect(() => {
+        if (!accountId) {
+            setTransactions([]);
+            setTransactionsError('');
+            setTransactionsLoading(false);
+            return;
+        }
+
+        const controller = new AbortController();
+
+        async function fetchTransactions() {
+            setTransactionsLoading(true);
+            setTransactionsError('');
+            setTransactions([]);
+
+            try {
+                const response = await fetch(
+                    `http://localhost:3001/api/accounts/${accountId}/transactions`,
+                    {
+                        method: 'GET',
+                        headers: {
+                            Authorization: `Bearer ${token}`
+                        },
+                        signal: controller.signal
+                    }
+                );
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        result.message || 'Failed to retrieve transactions.'
+                    );
+                }
+
+                setTransactions(result.data);
+
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    setTransactionsError(error.message);
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setTransactionsLoading(false);
+                }
+            }
+        }
+
+        fetchTransactions();
+
+        return () => {
+            controller.abort();
+        };
+
+    }, [accountId, token]);
+
+
+    // ==========================================
+    // 5. REFRESH ACCOUNT SUMMARY AND TRANSACTIONS
+    // ==========================================
+
+    async function refreshAccountData(accountIdToRefresh) {
+        // Send both GET requests at the same time.
+        const [summaryResponse, transactionsResponse] = await Promise.all([
+            fetch(
+                `http://localhost:3001/api/accounts/${accountIdToRefresh}/summary`,
                 {
-                    method: 'GET',
                     headers: {
                         Authorization: `Bearer ${token}`
+                    }
+                }
+            ),
+
+            fetch(
+                `http://localhost:3001/api/accounts/${accountIdToRefresh}/transactions`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+        ]);
+
+        // Convert both responses into JavaScript objects.
+        const [summaryResult, transactionsResult] = await Promise.all([
+            summaryResponse.json(),
+            transactionsResponse.json()
+        ]);
+
+        // Check whether the requests were successful.
+        if (!summaryResponse.ok) {
+            throw new Error(
+                summaryResult.message || 'Failed to refresh account summary.'
+            );
+        }
+
+        if (!transactionsResponse.ok) {
+            throw new Error(
+                transactionsResult.message || 'Failed to refresh transactions.'
+            );
+        }
+
+        // Only update the UI if this account is still selected.
+        if (selectedAccountIdRef.current === accountIdToRefresh) {
+            setAccountSummary(summaryResult.data);
+            setTransactions(transactionsResult.data);
+        }
+    }
+
+
+    // ==========================================
+    // 6. HANDLE DEPOSIT
+    // ==========================================
+
+    async function handleDeposit() {
+        const amount = Number(depositAmount);
+
+        // Frontend validation for user experience.
+        if (!accountId) {
+            setDepositMessage('Please select an account first.');
+            return;
+        }
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+            setDepositMessage('Enter a valid deposit amount.');
+            return;
+        }
+
+        const accountIdToUpdate = accountId;
+
+        setDepositLoading(true);
+        setDepositMessage('');
+
+        try {
+            // Send deposit request to the backend.
+            const response = await fetch(
+                `http://localhost:3001/api/accounts/${accountIdToUpdate}/deposit`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
                     },
-                    signal: controller.signal
+                    body: JSON.stringify({
+                        amount: depositAmount
+                    })
                 }
             );
 
@@ -308,30 +312,106 @@ async function handleWithdraw() {
 
             if (!response.ok) {
                 throw new Error(
-                    result.message || 'Failed to retrieve transactions.'
+                    result.message || 'Deposit failed.'
                 );
             }
 
-            setTransactions(result.data);
+            // The backend has confirmed the deposit.
+            setDepositMessage(result.message);
+            setDepositAmount('');
+
+            // Refresh the displayed account information.
+            try {
+                await refreshAccountData(accountIdToUpdate);
+            } catch (refreshError) {
+                setDepositMessage(
+                    `${result.message} However, refreshing the displayed account data failed: ${refreshError.message}`
+                );
+            }
 
         } catch (error) {
-            if (error.name !== 'AbortError') {
-                setTransactionsError(error.message);
-            }
+            setDepositMessage(error.message);
+
         } finally {
-            if (!controller.signal.aborted) {
-                setTransactionsLoading(false);
-            }
+            setDepositLoading(false);
         }
     }
-    fetchTransactions();
 
-    return () => {
-        controller.abort();
-    };
 
-}, [accountId, token]);
+    // ==========================================
+    // 7. HANDLE WITHDRAWAL
+    // ==========================================
 
+    async function handleWithdraw() {
+        const amount = Number(withdrawAmount);
+
+        // Frontend validation for user experience.
+        if (!accountId) {
+            setWithdrawMessage('Please select an account first.');
+            return;
+        }
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+            setWithdrawMessage('Enter a valid withdrawal amount.');
+            return;
+        }
+
+        const accountIdToUpdate = accountId;
+
+        setWithdrawLoading(true);
+        setWithdrawMessage('');
+
+        try {
+            // Send withdrawal request to the backend.
+            const response = await fetch(
+                `http://localhost:3001/api/accounts/${accountIdToUpdate}/withdraw`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        amount: withdrawAmount
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message || 'Withdrawal failed.'
+                );
+            }
+
+            // The backend has confirmed the withdrawal.
+            setWithdrawMessage(result.message);
+            setWithdrawAmount('');
+
+            // Refresh the displayed account information.
+            try {
+                await refreshAccountData(accountIdToUpdate);
+            } catch (refreshError) {
+                setWithdrawMessage(
+                    `${result.message} However, refreshing the displayed account data failed: ${refreshError.message}`
+                );
+            }
+
+        } catch (error) {
+            setWithdrawMessage(error.message);
+
+        } finally {
+            setWithdrawLoading(false);
+        }
+    }
+
+
+    // ==========================================
+    // 8. CONDITIONAL RENDERING
+    // ==========================================
+
+    // These checks come AFTER all hooks.
     if (loading) {
         return <p>Loading accounts...</p>;
     }
@@ -340,12 +420,18 @@ async function handleWithdraw() {
         return <p>{error}</p>;
     }
 
+
+    // ==========================================
+    // 9. DASHBOARD UI
+    // ==========================================
+
     return (
         <main>
             <h1>Bank Management System</h1>
 
             <h2>Welcome, {user.email}</h2>
 
+            {/* Customer accounts */}
             <h2>Your Accounts</h2>
 
             {accounts.length === 0 ? (
@@ -355,14 +441,16 @@ async function handleWithdraw() {
                     <button
                         key={account.account_id}
                         onClick={() => setSelectedAccount(account)}
+                        disabled={accountId === account.account_id}
                     >
                         {account.account_number}
                     </button>
                 ))
             )}
 
+
+            {/* Selected account summary */}
             {selectedAccount && (
-    // ....conditional rendering for account summary
                 <section>
                     <h2>Selected Account</h2>
 
@@ -379,89 +467,110 @@ async function handleWithdraw() {
                     )}
                 </section>
             )}
+
+
+            {/* Transaction history */}
             {selectedAccount && (
-    // ....conditional rendering for transaction history and deposit form
-    <section>
-        <h2>Transaction History</h2>
+                <section>
+                    <h2>Transaction History</h2>
 
-        {transactionsLoading && (
-            <p>Loading transactions...</p>
-        )}
+                    {transactionsLoading && (
+                        <p>Loading transactions...</p>
+                    )}
 
-        {transactionsError && (
-            <p>{transactionsError}</p>
-        )}
+                    {transactionsError && (
+                        <p>{transactionsError}</p>
+                    )}
 
-        {!transactionsLoading &&
-            !transactionsError &&
-            transactions.length === 0 && (
-                <p>No transactions found.</p>
+                    {!transactionsLoading &&
+                        !transactionsError &&
+                        transactions.length === 0 && (
+                            <p>No transactions found.</p>
+                        )}
+
+                    {transactions.map((transaction) => (
+                        <article key={transaction.transaction_id}>
+                            <p>
+                                Type: {transaction.transaction_type}
+                            </p>
+
+                            <p>
+                                Amount: {transaction.amount}
+                            </p>
+
+                            <p>
+                                Status: {transaction.status}
+                            </p>
+
+                            <p>
+                                Date: {new Date(
+                                    transaction.created_at
+                                ).toLocaleString()}
+                            </p>
+                        </article>
+                    ))}
+                </section>
             )}
 
-        {transactions.map((transaction) => (
-            <article key={transaction.transaction_id}>
-                <p>Type: {transaction.transaction_type}</p>
-                <p>Amount: {transaction.amount}</p>
-                <p>Status: {transaction.status}</p>
-                <p>
-                    Date: {new Date(
-                        transaction.created_at
-                    ).toLocaleString()}
-                </p>
-            </article>
-        ))}
- {/* ...conditional rendering for deposit form */}
-        <section>
-    <h2>Make a Deposit</h2>
 
-    <input
-        type="number"
-        min="0.01"
-        step="0.01"
-        value={depositAmount}
-        onChange={(event) => setDepositAmount(event.target.value)}
-        placeholder="Enter deposit amount"
-    />
+            {/* Deposit form */}
+            {selectedAccount && (
+                <section>
+                    <h2>Make a Deposit</h2>
 
-    <button
-    onClick={handleDeposit}
-    disabled={depositLoading || !accountId}
->
-    {depositLoading ? 'Processing...' : 'Deposit'}
-</button>
-{depositMessage && (
-    <p>{depositMessage}</p>
-)}
-       </section>
+                    <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={depositAmount}
+                        onChange={(event) =>
+                            setDepositAmount(event.target.value)
+                        }
+                        placeholder="Enter deposit amount"
+                    />
 
-{/* ...conditional rendering for withdraw form */}
-    <section>
-    <h2>Withdraw Funds</h2>
+                    <button
+                        onClick={handleDeposit}
+                        disabled={depositLoading || !accountId}
+                    >
+                        {depositLoading ? 'Processing...' : 'Deposit'}
+                    </button>
 
-    <input
-        type="number"
-        min="0.01"
-        step="0.01"
-        value={withdrawAmount}
-        onChange={(event) => setWithdrawAmount(event.target.value)}
-        placeholder="Enter withdrawal amount"
-    />
+                    {depositMessage && (
+                        <p>{depositMessage}</p>
+                    )}
+                </section>
+            )}
 
-   <button
-    onClick={handleWithdraw}
-    disabled={withdrawLoading || !accountId}
->
-    {withdrawLoading ? 'Processing...' : 'Withdraw'}
-</button>
 
-    {withdrawMessage && (
-        <p>{withdrawMessage}</p>
-    )}
-</section>
+            {/* Withdrawal form */}
+            {selectedAccount && (
+                <section>
+                    <h2>Withdraw Funds</h2>
 
-      
- </section>
-)}
+                    <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={withdrawAmount}
+                        onChange={(event) =>
+                            setWithdrawAmount(event.target.value)
+                        }
+                        placeholder="Enter withdrawal amount"
+                    />
+
+                    <button
+                        onClick={handleWithdraw}
+                        disabled={withdrawLoading || !accountId}
+                    >
+                        {withdrawLoading ? 'Processing...' : 'Withdraw'}
+                    </button>
+
+                    {withdrawMessage && (
+                        <p>{withdrawMessage}</p>
+                    )}
+                </section>
+            )}
         </main>
     );
 }
