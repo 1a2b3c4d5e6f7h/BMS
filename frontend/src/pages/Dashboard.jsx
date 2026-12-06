@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import AccountSummary from '../components/AccountSummary';
 
 function Dashboard({ user, token }) {
+
     // ==========================================
     // 1. STATE VARIABLES
     // ==========================================
@@ -30,6 +31,12 @@ function Dashboard({ user, token }) {
     const [withdrawLoading, setWithdrawLoading] = useState(false);
     const [withdrawMessage, setWithdrawMessage] = useState('');
 
+    // Transfer states
+    const [destinationAccountNumber, setDestinationAccountNumber] = useState('');
+    const [transferAmount, setTransferAmount] = useState('');
+    const [transferLoading, setTransferLoading] = useState(false);
+    const [transferMessage, setTransferMessage] = useState('');
+
     // Error states
     const [error, setError] = useState('');
     const [summaryError, setSummaryError] = useState('');
@@ -39,7 +46,6 @@ function Dashboard({ user, token }) {
     const accountId = selectedAccount?.account_id;
 
     // Keeps track of the latest selected account ID.
-    // This helps prevent outdated requests from updating the wrong account's UI.
     const selectedAccountIdRef = useRef(accountId);
     selectedAccountIdRef.current = accountId;
 
@@ -221,6 +227,7 @@ function Dashboard({ user, token }) {
     // ==========================================
 
     async function refreshAccountData(accountIdToRefresh) {
+
         // Send both GET requests at the same time.
         const [summaryResponse, transactionsResponse] = await Promise.all([
             fetch(
@@ -276,7 +283,6 @@ function Dashboard({ user, token }) {
     async function handleDeposit() {
         const amount = Number(depositAmount);
 
-        // Frontend validation for user experience.
         if (!accountId) {
             setDepositMessage('Please select an account first.');
             return;
@@ -293,7 +299,6 @@ function Dashboard({ user, token }) {
         setDepositMessage('');
 
         try {
-            // Send deposit request to the backend.
             const response = await fetch(
                 `http://localhost:3001/api/accounts/${accountIdToUpdate}/deposit`,
                 {
@@ -316,11 +321,9 @@ function Dashboard({ user, token }) {
                 );
             }
 
-            // The backend has confirmed the deposit.
             setDepositMessage(result.message);
             setDepositAmount('');
 
-            // Refresh the displayed account information.
             try {
                 await refreshAccountData(accountIdToUpdate);
             } catch (refreshError) {
@@ -345,7 +348,6 @@ function Dashboard({ user, token }) {
     async function handleWithdraw() {
         const amount = Number(withdrawAmount);
 
-        // Frontend validation for user experience.
         if (!accountId) {
             setWithdrawMessage('Please select an account first.');
             return;
@@ -362,7 +364,6 @@ function Dashboard({ user, token }) {
         setWithdrawMessage('');
 
         try {
-            // Send withdrawal request to the backend.
             const response = await fetch(
                 `http://localhost:3001/api/accounts/${accountIdToUpdate}/withdraw`,
                 {
@@ -385,11 +386,9 @@ function Dashboard({ user, token }) {
                 );
             }
 
-            // The backend has confirmed the withdrawal.
             setWithdrawMessage(result.message);
             setWithdrawAmount('');
 
-            // Refresh the displayed account information.
             try {
                 await refreshAccountData(accountIdToUpdate);
             } catch (refreshError) {
@@ -408,7 +407,137 @@ function Dashboard({ user, token }) {
 
 
     // ==========================================
-    // 8. CONDITIONAL RENDERING
+    // 8. HANDLE TRANSFER
+    // ==========================================
+
+    async function handleTransfer() {
+
+        // Keep the amount as text for precise decimal validation.
+        const amountText = transferAmount.trim();
+        const destinationNumber = destinationAccountNumber.trim();
+
+        // 1. Verify that a source account is selected.
+        if (!accountId) {
+            setTransferMessage('Please select a source account first.');
+            return;
+        }
+
+        // 2. Validate destination account number.
+        if (!destinationNumber) {
+            setTransferMessage('Enter the recipient account number.');
+            return;
+        }
+
+        // 3. Prevent transferring to the same account.
+        if (destinationNumber === selectedAccount.account_number) {
+            setTransferMessage(
+                'Source and destination accounts must be different.'
+            );
+            return;
+        }
+
+        // 4. Validate transfer amount.
+        if (
+            !/^\d+(\.\d{1,2})?$/.test(amountText) ||
+            !Number.isFinite(Number(amountText)) ||
+            Number(amountText) <= 0
+        ) {
+            setTransferMessage(
+                'Enter a valid positive amount with at most two decimal places.'
+            );
+            return;
+        }
+
+        // Preserve the source account selected when transfer begins.
+        const sourceAccountId = accountId;
+
+        // Check whether the destination belongs to this customer.
+        const destinationAccount = accounts.find(
+            account =>
+                account.account_number === destinationNumber
+        );
+
+        setTransferLoading(true);
+        setTransferMessage('');
+
+        try {
+
+            // 5. Send transfer request to the backend.
+            const response = await fetch(
+                'http://localhost:3001/api/transfers',
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        source_account_id: sourceAccountId,
+                        destination_account_number: destinationNumber,
+                        amount: amountText
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message || 'Transfer failed.'
+                );
+            }
+
+            // 6. Backend has confirmed the transfer.
+            setTransferMessage(result.message);
+
+            setDestinationAccountNumber('');
+            setTransferAmount('');
+
+            // 7. Prepare the accounts that need refreshing.
+            const accountIdsToRefresh = [sourceAccountId];
+
+            // If the destination belongs to this customer,
+            // refresh its information too.
+            if (
+                destinationAccount &&
+                String(destinationAccount.account_id) !==
+                String(sourceAccountId)
+            ) {
+                accountIdsToRefresh.push(
+                    destinationAccount.account_id
+                );
+            }
+
+            // 8. Refresh both accounts concurrently.
+            const refreshResults = await Promise.allSettled(
+                accountIdsToRefresh.map(
+                    id => refreshAccountData(id)
+                )
+            );
+
+            // 9. Check whether any refresh request failed.
+            const failedRefresh = refreshResults.find(
+                refreshResult =>
+                    refreshResult.status === 'rejected'
+            );
+
+            if (failedRefresh) {
+                setTransferMessage(
+                    `${result.message} However, refreshing some account information failed: ${failedRefresh.reason.message}`
+                );
+            }
+
+        } catch (error) {
+            setTransferMessage(error.message);
+
+        } finally {
+            setTransferLoading(false);
+        }
+    }
+
+
+    // ==========================================
+    // 9. CONDITIONAL RENDERING
     // ==========================================
 
     // These checks come AFTER all hooks.
@@ -422,7 +551,7 @@ function Dashboard({ user, token }) {
 
 
     // ==========================================
-    // 9. DASHBOARD UI
+    // 10. DASHBOARD UI
     // ==========================================
 
     return (
@@ -430,6 +559,7 @@ function Dashboard({ user, token }) {
             <h1>Bank Management System</h1>
 
             <h2>Welcome, {user.email}</h2>
+
 
             {/* Customer accounts */}
             <h2>Your Accounts</h2>
@@ -571,6 +701,50 @@ function Dashboard({ user, token }) {
                     )}
                 </section>
             )}
+
+
+            {/* Transfer form */}
+            {selectedAccount && (
+                <section>
+                    <h2>Transfer Money</h2>
+
+                    <p>
+                        Source account: {selectedAccount.account_number}
+                    </p>
+
+                    <input
+                        type="text"
+                        value={destinationAccountNumber}
+                        onChange={(event) =>
+                            setDestinationAccountNumber(event.target.value)
+                        }
+                        placeholder="Enter recipient account number"
+                    />
+
+                    <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={transferAmount}
+                        onChange={(event) =>
+                            setTransferAmount(event.target.value)
+                        }
+                        placeholder="Enter transfer amount"
+                    />
+
+                    <button
+                        onClick={handleTransfer}
+                        disabled={transferLoading || !accountId}
+                    >
+                        {transferLoading ? 'Processing...' : 'Transfer'}
+                    </button>
+
+                    {transferMessage && (
+                        <p>{transferMessage}</p>
+                    )}
+                </section>
+            )}
+
         </main>
     );
 }
