@@ -8,27 +8,28 @@ async function createTransfer(req, res) {
     try {
         const {
             source_account_id,
-            destination_account_id,
+            destination_account_number,
             amount
         } = req.body ?? {};
 
-        // 1. Validate account IDs.
-        if (
-            !/^[1-9]\d*$/.test(String(source_account_id ?? '')) ||
-            !/^[1-9]\d*$/.test(String(destination_account_id ?? ''))
-        ) {
+        // 1. Validate source account ID.
+        if (!/^[1-9]\d*$/.test(String(source_account_id ?? ''))) {
             return res.status(400).json({
                 status: 'error',
-                message: 'Invalid source or destination account ID.'
+                message: 'Invalid source account ID.'
             });
         }
 
-        // 2. Prevent transfers to the same account.
-        if (source_account_id === destination_account_id ||
-            String(source_account_id) === String(destination_account_id)) {
+        // 2. Validate destination account number.
+        const destinationAccountNumber =
+            typeof destination_account_number === 'string'
+                ? destination_account_number.trim()
+                : '';
+
+        if (!destinationAccountNumber) {
             return res.status(400).json({
                 status: 'error',
-                message: 'Source and destination accounts must be different.'
+                message: 'A valid destination account number is required.'
             });
         }
 
@@ -59,16 +60,32 @@ async function createTransfer(req, res) {
         transactionStarted = true;
 
         // 6. Find and lock both accounts.
+        // Source is identified by account ID.
+        // Destination is identified by account number.
+        // ORDER BY ensures a consistent locking order.
         const accountsResult = await client.query(
-            `SELECT account_id, customer_id, status, balance
+            `SELECT account_id, account_number, customer_id, status, balance
              FROM bank_accounts
-             WHERE account_id IN ($1, $2)
+             WHERE account_id = $1
+                OR account_number = $2
              ORDER BY account_id
              FOR UPDATE`,
-            [source_account_id, destination_account_id]
+            [source_account_id, destinationAccountNumber]
         );
 
-        if (accountsResult.rows.length !== 2) {
+        // 7. Identify the source and destination accounts.
+        const sourceAccount = accountsResult.rows.find(
+            account =>
+                String(account.account_id) === String(source_account_id)
+        );
+
+        const destinationAccount = accountsResult.rows.find(
+            account =>
+                account.account_number === destinationAccountNumber
+        );
+
+        // 8. Check whether both accounts exist.
+        if (!sourceAccount || !destinationAccount) {
             await client.query('ROLLBACK');
             transactionStarted = false;
 
@@ -78,26 +95,35 @@ async function createTransfer(req, res) {
             });
         }
 
-        // 7. Identify the source and destination accounts.
-        const sourceAccount = accountsResult.rows.find(
-            account => account.account_id.toString() === String(source_account_id)
-        );
+        // 9. Prevent transfers to the same account.
+        if (
+            String(sourceAccount.account_id) ===
+            String(destinationAccount.account_id)
+        ) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
 
-        const destinationAccount = accountsResult.rows.find(
-            account => account.account_id.toString() === String(destination_account_id)
-        );
- //
- // 8.1. Verify source account ownership.
-if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
-    await client.query('ROLLBACK');
-    transactionStarted = false;
+            return res.status(400).json({
+                status: 'error',
+                message: 'Source and destination accounts must be different.'
+            });
+        }
 
-    return res.status(404).json({
-        status: 'error',
-        message: 'Source account not found.'
-    });
-}
-        // 8.2. Check source account status.
+        // 10. Verify source account ownership.
+        if (
+            String(sourceAccount.customer_id) !==
+            String(req.user.customerId)
+        ) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            return res.status(404).json({
+                status: 'error',
+                message: 'Source account not found.'
+            });
+        }
+
+        // 11. Check source account status.
         if (sourceAccount.status !== 'ACTIVE') {
             await client.query('ROLLBACK');
             transactionStarted = false;
@@ -108,18 +134,19 @@ if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
             });
         }
 
-        // 9. Check destination account status.
-        if (destinationAccount.status === 'CLOSED') {
+        // 12. Check destination account status.
+        if (destinationAccount.status !== 'ACTIVE') {
             await client.query('ROLLBACK');
             transactionStarted = false;
 
             return res.status(400).json({
                 status: 'error',
-                message: 'Cannot transfer money into a closed account.'
+                message: 'The destination account must be active.'
             });
         }
 
-        // 10. Check available balance.
+        // 13. Deduct money from the source account.
+        // The balance condition prevents overdrawing.
         const balanceResult = await client.query(
             `UPDATE bank_accounts
              SET balance = balance - $1
@@ -139,27 +166,31 @@ if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
             });
         }
 
-        // 11. Create transfer record.
+        // 14. Create transfer record.
         const transferResult = await client.query(
             `INSERT INTO transfers
                 (source_account_id, destination_account_id, amount, status)
              VALUES ($1, $2, $3, 'PENDING')
              RETURNING *`,
-            [source_account_id, destination_account_id, amountText]
+            [
+                source_account_id,
+                destinationAccount.account_id,
+                amountText
+            ]
         );
 
         const transferId = transferResult.rows[0].transfer_id;
 
-        // 12. Increase destination account balance.
+        // 15. Add money to the destination account.
         const destinationBalanceResult = await client.query(
             `UPDATE bank_accounts
              SET balance = balance + $1
              WHERE account_id = $2
              RETURNING *`,
-            [amountText, destination_account_id]
+            [amountText, destinationAccount.account_id]
         );
 
-        // 13. Record outgoing transaction.
+        // 16. Record outgoing transaction.
         const outgoingResult = await client.query(
             `INSERT INTO transactions
                 (account_id, transfer_id, transaction_type, amount, status)
@@ -168,16 +199,20 @@ if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
             [source_account_id, transferId, amountText]
         );
 
-        // 14. Record incoming transaction.
+        // 17. Record incoming transaction.
         const incomingResult = await client.query(
             `INSERT INTO transactions
                 (account_id, transfer_id, transaction_type, amount, status)
              VALUES ($1, $2, 'TRANSFER_IN', $3, 'COMPLETED')
              RETURNING *`,
-            [destination_account_id, transferId, amountText]
+            [
+                destinationAccount.account_id,
+                transferId,
+                amountText
+            ]
         );
 
-        // 15. Mark transfer as completed.
+        // 18. Mark transfer as completed.
         const completedTransferResult = await client.query(
             `UPDATE transfers
              SET status = 'COMPLETED'
@@ -186,10 +221,11 @@ if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
             [transferId]
         );
 
-        // 16. Commit all changes.
+        // 19. Commit all database changes.
         await client.query('COMMIT');
         transactionStarted = false;
 
+        // 20. Return successful response.
         return res.status(201).json({
             status: 'success',
             message: 'Transfer completed successfully.',
@@ -205,15 +241,23 @@ if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
         });
 
     } catch (error) {
+
+        // Roll back if an error occurs before COMMIT.
         if (client && transactionStarted) {
             try {
                 await client.query('ROLLBACK');
             } catch (rollbackError) {
-                console.error('Rollback failed:', rollbackError.message);
+                console.error(
+                    'Rollback failed:',
+                    rollbackError.message
+                );
             }
         }
 
-        console.error('Failed to process transfer:', error.message);
+        console.error(
+            'Failed to process transfer:',
+            error.message
+        );
 
         if (error.code === '22003') {
             return res.status(400).json({
@@ -228,6 +272,8 @@ if (String(sourceAccount.customer_id) !== String(req.user.customerId)) {
         });
 
     } finally {
+
+        // Always release the database connection.
         if (client) {
             client.release();
         }
