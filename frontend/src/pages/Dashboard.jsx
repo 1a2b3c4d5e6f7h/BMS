@@ -1,7 +1,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import AccountSummary from '../components/AccountSummary';
-
+import './Dashboard.css';
 function Dashboard({ user, token }) {
 
     // ==========================================
@@ -554,199 +554,309 @@ function Dashboard({ user, token }) {
     // 10. DASHBOARD UI
     // ==========================================
 
+ 
+    // ==========================================
+    // 10. DASHBOARD UI
+    // ==========================================
+
     return (
-        <main>
-            <h1>Bank Management System</h1>
+        <main className="dashboard-page">
 
-            <h2>Welcome, {user.email}</h2>
+            {/* Dashboard header */}
+            <header className="dashboard-header">
+                <div className="dashboard-brand">
+                    <div className="dashboard-logo">B</div>
+                    <h1>Bank Management System</h1>
+                </div>
 
-
-            {/* Customer accounts */}
-            <h2>Your Accounts</h2>
-
-            {accounts.length === 0 ? (
-                <p>You don't have any accounts yet.</p>
-            ) : (
-                accounts.map((account) => (
-                    <button
-                        key={account.account_id}
-                        onClick={() => setSelectedAccount(account)}
-                        disabled={accountId === account.account_id}
-                    >
-                        {account.account_number}
-                    </button>
-                ))
-            )}
+                <div className="welcome-section">
+                    <h2>Welcome back</h2>
+                    <p>{user.email}</p>
+                </div>
+            </header>
 
 
-            {/* Selected account summary */}
-            {selectedAccount && (
-                <section>
-                    <h2>Selected Account</h2>
+            <div className="dashboard-content">
 
-                    {summaryLoading && (
-                        <p>Loading account summary...</p>
-                    )}
+                {/* Customer accounts */}
+                <section className="dashboard-panel accounts-panel">
+                    <div className="section-heading">
+                        <h2>Your Accounts</h2>
+                        <p>Select an account to view its details.</p>
+                    </div>
 
-                    {summaryError && (
-                        <p>{summaryError}</p>
-                    )}
-
-                    {accountSummary && (
-                        <AccountSummary summary={accountSummary} />
+                    {accounts.length === 0 ? (
+                        <p className="empty-message">
+                            You don't have any accounts yet.
+                        </p>
+                    ) : (
+                        <div className="account-list">
+                            {accounts.map((account) => (
+                                <button
+                                    className={`account-button ${
+                                        accountId === account.account_id
+                                            ? 'account-button-active'
+                                            : ''
+                                    }`}
+                                    key={account.account_id}
+                                    onClick={() => setSelectedAccount(account)}
+                                    disabled={accountId === account.account_id}
+                                >
+                                    <span className="account-button-label">
+                                        Account
+                                    </span>
+                                    <strong>{account.account_number}</strong>
+                                    <span className="account-button-type">
+                                        {account.account_type}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
                     )}
                 </section>
-            )}
 
 
-            {/* Transaction history */}
-            {selectedAccount && (
-                <section>
-                    <h2>Transaction History</h2>
+                {/* Selected account summary */}
+                {selectedAccount && (
+                    <section className="dashboard-panel">
+                        <div className="section-heading">
+                            <h2>Account Overview</h2>
+                            <p>Your selected account information.</p>
+                        </div>
 
-                    {transactionsLoading && (
-                        <p>Loading transactions...</p>
-                    )}
-
-                    {transactionsError && (
-                        <p>{transactionsError}</p>
-                    )}
-
-                    {!transactionsLoading &&
-                        !transactionsError &&
-                        transactions.length === 0 && (
-                            <p>No transactions found.</p>
+                        {summaryLoading && (
+                            <p className="loading-message">
+                                Loading account summary...
+                            </p>
                         )}
 
-                    {transactions.map((transaction) => (
-                        <article key={transaction.transaction_id}>
-                            <p>
-                                Type: {transaction.transaction_type}
+                        {summaryError && (
+                            <p className="error-message">
+                                {summaryError}
                             </p>
+                        )}
 
-                            <p>
-                                Amount: {transaction.amount}
+                        {accountSummary && (
+                            <div className="account-summary-wrapper">
+                                <AccountSummary summary={accountSummary} />
+                            </div>
+                        )}
+                    </section>
+                )}
+
+
+                {/* Transaction history */}
+                {selectedAccount && (
+                    <section className="dashboard-panel">
+                        <div className="section-heading">
+                            <h2>Transaction History</h2>
+                            <p>Recent activity for your selected account.</p>
+                        </div>
+
+                        {transactionsLoading && (
+                            <p className="loading-message">
+                                Loading transactions...
                             </p>
+                        )}
 
-                            <p>
-                                Status: {transaction.status}
+                        {transactionsError && (
+                            <p className="error-message">
+                                {transactionsError}
                             </p>
+                        )}
 
-                            <p>
-                                Date: {new Date(
-                                    transaction.created_at
-                                ).toLocaleString()}
-                            </p>
-                        </article>
-                    ))}
-                </section>
-            )}
+                        {!transactionsLoading &&
+                            !transactionsError &&
+                            transactions.length === 0 && (
+                                <p className="empty-message">
+                                    No transactions found.
+                                </p>
+                            )}
 
+                        {!transactionsLoading &&
+                            transactions.length > 0 && (
+                                <div className="transaction-list">
+                                    {transactions.map((transaction) => (
+                                        <article
+                                            className="transaction-item"
+                                            key={transaction.transaction_id}
+                                        >
+                                            <div className="transaction-main">
+                                                <strong>
+                                                    {transaction.transaction_type}
+                                                </strong>
+                                                <span>
+                                                    {new Date(
+                                                        transaction.created_at
+                                                    ).toLocaleString()}
+                                                </span>
+                                            </div>
 
-            {/* Deposit form */}
-            {selectedAccount && (
-                <section>
-                    <h2>Make a Deposit</h2>
-
-                    <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={depositAmount}
-                        onChange={(event) =>
-                            setDepositAmount(event.target.value)
-                        }
-                        placeholder="Enter deposit amount"
-                    />
-
-                    <button
-                        onClick={handleDeposit}
-                        disabled={depositLoading || !accountId}
-                    >
-                        {depositLoading ? 'Processing...' : 'Deposit'}
-                    </button>
-
-                    {depositMessage && (
-                        <p>{depositMessage}</p>
-                    )}
-                </section>
-            )}
-
-
-            {/* Withdrawal form */}
-            {selectedAccount && (
-                <section>
-                    <h2>Withdraw Funds</h2>
-
-                    <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={withdrawAmount}
-                        onChange={(event) =>
-                            setWithdrawAmount(event.target.value)
-                        }
-                        placeholder="Enter withdrawal amount"
-                    />
-
-                    <button
-                        onClick={handleWithdraw}
-                        disabled={withdrawLoading || !accountId}
-                    >
-                        {withdrawLoading ? 'Processing...' : 'Withdraw'}
-                    </button>
-
-                    {withdrawMessage && (
-                        <p>{withdrawMessage}</p>
-                    )}
-                </section>
-            )}
+                                            <div className="transaction-details">
+                                                <strong>
+                                                    {transaction.amount}
+                                                </strong>
+                                                <span
+                                                    className={`transaction-status ${
+                                                        transaction.status?.toLowerCase()
+                                                    }`}
+                                                >
+                                                    {transaction.status}
+                                                </span>
+                                            </div>
+                                        </article>
+                                    ))}
+                                </div>
+                            )}
+                    </section>
+                )}
 
 
-            {/* Transfer form */}
-            {selectedAccount && (
-                <section>
-                    <h2>Transfer Money</h2>
+                {/* Banking operations */}
+                {selectedAccount && (
+                    <section className="operations-section">
+                        <div className="section-heading">
+                            <h2>Banking Operations</h2>
+                            <p>Manage your selected account.</p>
+                        </div>
 
-                    <p>
-                        Source account: {selectedAccount.account_number}
-                    </p>
+                        <div className="operations-grid">
 
-                    <input
-                        type="text"
-                        value={destinationAccountNumber}
-                        onChange={(event) =>
-                            setDestinationAccountNumber(event.target.value)
-                        }
-                        placeholder="Enter recipient account number"
-                    />
+                            {/* Deposit */}
+                            <article className="operation-card">
+                                <h3>Make a Deposit</h3>
+                                <p>Add funds to your account.</p>
 
-                    <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={transferAmount}
-                        onChange={(event) =>
-                            setTransferAmount(event.target.value)
-                        }
-                        placeholder="Enter transfer amount"
-                    />
+                                <div className="operation-form">
+                                    <input
+                                        type="number"
+                                        min="0.01"
+                                        step="0.01"
+                                        value={depositAmount}
+                                        onChange={(event) =>
+                                            setDepositAmount(event.target.value)
+                                        }
+                                        placeholder="Enter deposit amount"
+                                    />
 
-                    <button
-                        onClick={handleTransfer}
-                        disabled={transferLoading || !accountId}
-                    >
-                        {transferLoading ? 'Processing...' : 'Transfer'}
-                    </button>
+                                    <button
+                                        className="operation-button"
+                                        onClick={handleDeposit}
+                                        disabled={depositLoading || !accountId}
+                                    >
+                                        {depositLoading
+                                            ? 'Processing...'
+                                            : 'Deposit'}
+                                    </button>
+                                </div>
 
-                    {transferMessage && (
-                        <p>{transferMessage}</p>
-                    )}
-                </section>
-            )}
+                                {depositMessage && (
+                                    <p className="operation-message">
+                                        {depositMessage}
+                                    </p>
+                                )}
+                            </article>
 
+
+                            {/* Withdrawal */}
+                            <article className="operation-card">
+                                <h3>Withdraw Funds</h3>
+                                <p>Withdraw money from your account.</p>
+
+                                <div className="operation-form">
+                                    <input
+                                        type="number"
+                                        min="0.01"
+                                        step="0.01"
+                                        value={withdrawAmount}
+                                        onChange={(event) =>
+                                            setWithdrawAmount(event.target.value)
+                                        }
+                                        placeholder="Enter withdrawal amount"
+                                    />
+
+                                    <button
+                                        className="operation-button"
+                                        onClick={handleWithdraw}
+                                        disabled={withdrawLoading || !accountId}
+                                    >
+                                        {withdrawLoading
+                                            ? 'Processing...'
+                                            : 'Withdraw'}
+                                    </button>
+                                </div>
+
+                                {withdrawMessage && (
+                                    <p className="operation-message">
+                                        {withdrawMessage}
+                                    </p>
+                                )}
+                            </article>
+
+
+                            {/* Transfer */}
+                            <article className="operation-card transfer-card">
+                                <h3>Transfer Money</h3>
+                                <p>
+                                    Send money to another bank account.
+                                </p>
+
+                                <div className="transfer-source">
+                                    <span>Source account</span>
+                                    <strong>
+                                        {selectedAccount.account_number}
+                                    </strong>
+                                </div>
+
+                                <div className="operation-form">
+                                    <input
+                                        type="text"
+                                        value={destinationAccountNumber}
+                                        onChange={(event) =>
+                                            setDestinationAccountNumber(
+                                                event.target.value
+                                            )
+                                        }
+                                        placeholder="Recipient account number"
+                                    />
+
+                                    <input
+                                        type="number"
+                                        min="0.01"
+                                        step="0.01"
+                                        value={transferAmount}
+                                        onChange={(event) =>
+                                            setTransferAmount(event.target.value)
+                                        }
+                                        placeholder="Enter transfer amount"
+                                    />
+
+                                    <button
+                                        className="operation-button"
+                                        onClick={handleTransfer}
+                                        disabled={transferLoading || !accountId}
+                                    >
+                                        {transferLoading
+                                            ? 'Processing...'
+                                            : 'Transfer'}
+                                    </button>
+                                </div>
+
+                                {transferMessage && (
+                                    <p className="operation-message">
+                                        {transferMessage}
+                                    </p>
+                                )}
+                            </article>
+
+                        </div>
+                    </section>
+                )}
+
+            </div>
         </main>
     );
 }
+
 
 export default Dashboard;

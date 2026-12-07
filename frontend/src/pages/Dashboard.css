@@ -1,0 +1,503 @@
+
+/* =====================================
+   DASHBOARD PAGE
+===================================== */
+
+.dashboard-page {
+    min-height: 100vh;
+    background: var(--bg);
+}
+
+/* =====================================
+   HEADER
+===================================== */
+
+.dashboard-header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 5%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+}
+
+.dashboard-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.dashboard-logo {
+    width: 42px;
+    height: 42px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: var(--primary);
+    color: white;
+    border-radius: 10px;
+    font-size: 23px;
+    font-weight: bold;
+}
+
+.dashboard-brand h1 {
+    font-size: 20px;
+    margin: 0;
+}
+
+.welcome-section {
+    text-align: right;
+}
+
+.welcome-section h2 {
+    font-size: 16px;
+    margin: 0 0 4px;
+}
+
+.welcome-section p {
+    font-size: 13px;
+    margin: 0;
+}
+
+/* =====================================
+   MAIN CONTENT
+===================================== */
+
+.dashboard-content {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 32px 24px;
+}
+
+.dashboard-panel,
+.operations-section {
+    margin-bottom: 25px;
+}
+
+.dashboard-panel {
+    padding: 25px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+}
+
+/* Section headings */
+
+.section-heading {
+    margin-bottom: 20px;
+}
+
+.section-heading h2 {
+    font-size: 20px;
+    margin-bottom: 6px;
+}
+
+.section-heading p {
+    font-size: 14px;
+    margin: 0;
+}
+
+/* =====================================
+   ACCOUNT SELECTOR
+===================================== */
+
+.account-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 15px;
+}
+
+.account-button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 18px;
+    background: var(--surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.account-button:hover:not(:disabled) {
+    border-color: var(--primary);
+    background: #f4f8f5;
+}
+
+.account-button-active {
+    border: 2px solid var(--primary);
+    background: #edf5f0;
+}
+
+.account-button:disabled {
+    cursor: default;
+}
+
+.account-button-label,
+.account-button-type {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.account-button strong {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+
+/* =====================================
+   ACCOUNT SUMMARY
+===================================== */
+
+.account-summary-wrapper {
+    width: 100%;
+}
+
+/* =====================================
+   TRANSACTION HISTORY
+===================================== */
+
+.transaction-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.transaction-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.transaction-item:last-child {
+    border-bottom: none;
+}
+
+.transaction-main,
+.transaction-details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.transaction-main strong,
+.transaction-details strong {
+    font-size: 14px;
+}
+
+.transaction-main span,
+.transaction-details span {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.transaction-details {
+    align-items: flex-end;
+}
+
+.transaction-status {
+    padding: 4px 9px;
+    border-radius: 20px;
+    background: #edf5f0;
+    color: var(--success) !important;
+    font-weight: 600;
+}
+
+/* =====================================
+   BANKING OPERATIONS
+===================================== */
+
+.operations-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.operation-card {
+    padding: 22px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+}
+
+.operation-card h3 {
+    margin: 0 0 7px;
+    font-size: 17px;
+}
+
+.operation-card > p {
+    font-size: 13px;
+    margin: 0 0 18px;
+}
+
+.transfer-card {
+    grid-column: 1 / -1;
+}
+
+.transfer-source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 12px;
+    border-radius: 7px;
+    background: var(--bg);
+    font-size: 13px;
+}
+
+.transfer-source span {
+    color: var(--text-secondary);
+}
+
+.operation-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.operation-form input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: white;
+    color: var(--text-primary);
+    outline: none;
+}
+
+.operation-form input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(21, 59, 53, 0.12);
+}
+
+.operation-button {
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: 7px;
+    background: var(--primary);
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.operation-button:hover:not(:disabled) {
+    background: var(--primary-hover);
+}
+
+.operation-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* =====================================
+   MESSAGES
+===================================== */
+
+.empty-message,
+.loading-message {
+    padding: 15px;
+    background: var(--bg);
+    border-radius: 7px;
+    font-size: 14px;
+}
+
+.error-message {
+    padding: 12px;
+    border-radius: 7px;
+    background: #fff0ef;
+    color: var(--danger);
+    font-size: 14px;
+}
+
+.operation-message {
+    margin: 14px 0 0;
+    padding: 10px;
+    border-radius: 6px;
+    background: var(--bg);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+/* =====================================
+   RESPONSIVE LAYOUT
+===================================== */
+
+@media (max-width: 700px) {
+    .dashboard-header {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 18px 20px;
+    }
+
+    .welcome-section {
+        text-align: left;
+    }
+
+    .dashboard-content {
+        padding: 20px 14px;
+    }
+
+    .dashboard-panel {
+        padding: 18px;
+    }
+
+    .operations-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .transfer-card {
+        grid-column: auto;
+    }
+
+    .transaction-item {
+        align-items: flex-start;
+    }
+}
+
+@media (max-width: 420px) {
+    .dashboard-brand h1 {
+        font-size: 17px;
+    }
+
+    .transaction-item {
+        flex-direction: column;
+    }
+
+    .transaction-details {
+        align-items: flex-start;
+    }
+}
+
+/* =====================================
+   ACCOUNT SUMMARY
+===================================== */
+
+.account-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+/* Balance card */
+
+.balance-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    padding: 25px;
+    background: var(--primary);
+    color: white;
+    border-radius: 12px;
+}
+
+.balance-label {
+    display: block;
+    margin-bottom: 10px;
+    color: #d5e5df;
+    font-size: 14px;
+}
+
+.account-balance {
+    margin: 0;
+    color: white;
+    font-size: 32px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.account-status {
+    padding: 7px 13px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.15);
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* Summary detail cards */
+
+.summary-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.summary-detail-card {
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.summary-detail-card:last-child {
+    grid-column: 1 / -1;
+}
+
+.summary-detail-card h3 {
+    margin: 0 0 16px;
+    font-size: 16px;
+}
+
+/* Individual information rows */
+
+.summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 15px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.summary-row:last-child {
+    border-bottom: none;
+}
+
+.summary-row span {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.summary-row strong {
+    color: var(--text-primary);
+    font-size: 13px;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.no-transactions {
+    font-size: 13px;
+    padding: 10px 0;
+}
+
+/* Smaller screens */
+
+@media (max-width: 600px) {
+    .summary-details-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .summary-detail-card:last-child {
+        grid-column: auto;
+    }
+
+    .balance-card {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .account-balance {
+        font-size: 27px;
+    }
+}
