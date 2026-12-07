@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import './Login.css';
 
 function Login({ onLogin }) {
     const [email, setEmail] = useState('');
@@ -45,39 +46,67 @@ function Login({ onLogin }) {
     }
 
     return (
-        <main>
+        <main className="login-page">
+             <div className="login-brand">
+                  <div className="brand-logo">B</div>
+             </div>
+
+             <section className="login-card">
+                <div className="login-heading">
+                    <h2>Welcome back</h2>
+                    <p>Sign in to access your account</p>
+                </div>
             <h1>Bank Management System</h1>
             <h2>Customer Login</h2>
 
-            <form onSubmit={handleSubmit}>
-                <div>
-                    <label htmlFor="email">Email</label>
-                    <input
-                        id="email"
-                        type="email"
-                        value={email}
-                        onChange={(event) => setEmail(event.target.value)}
-                        required
-                    />
-                </div>
+            <form onSubmit={handleSubmit} className="login-form">
+                  
+                   <div className="form-group">
+                        <label htmlFor="email">Email address</label>
+                        <input
+                            id="email"
+                            type="email"
+                            placeholder="Enter your email"
+                            autoComplete="username"
+                            value={email}
+                            onChange={(event) =>
+                                setEmail(event.target.value)
+                            }
+                            required
+                        />
+                    </div>
 
-                <div>
+                <div className="form-group">
                     <label htmlFor="password">Password</label>
                     <input
                         id="password"
                         type="password"
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
                         value={password}
-                        onChange={(event) => setPassword(event.target.value)}
+                        onChange={(event) => setPassword(event.target.value)
+
+                        }
                         required
                     />
                 </div>
 
-                {error && <p>{error}</p>}
+                {error && (<p className="login-error" role="alert">
+                    {error}
+                    </p>
+                )}
 
-                <button type="submit" disabled={loading}>
-                    {loading ? 'Logging in...' : 'Login'}
+                <button type="submit"
+                className="login-button"
+                 disabled={loading}>
+
+                 {loading ? 'Logging in...' : 'Login'}
                 </button>
             </form>
+            <p className="login-footer">
+                    Educational banking application
+                </p>
+        </section>
         </main>
     );
 }
