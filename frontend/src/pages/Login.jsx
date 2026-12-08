@@ -52,11 +52,11 @@ function Login({ onLogin }) {
              </div>
 
              <section className="login-card">
-                <div className="login-heading">
+                {/* <div className="login-heading">
                     <h2>Welcome back</h2>
                     <p>Sign in to access your account</p>
-                </div>
-            <h1>Bank Management System</h1>
+                </div> */}
+            {/* <h1>Bank Management System</h1> */}
             <h2>Customer Login</h2>
 
             <form onSubmit={handleSubmit} className="login-form">

@@ -8,6 +8,7 @@
     align-items: center;
     padding: 30px 20px;
     gap: 28px;
+    font-style: italic;
 }
 
 /* Branding section */
@@ -32,6 +33,7 @@
 .login-brand h1 {
     font-size: 25px;
     margin: 0 0 5px;
+    
 }
 
 .login-brand p {
@@ -48,6 +50,9 @@
     border: 1px solid var(--border);
     border-radius: 14px;
     box-shadow: var(--shadow);
+}
+.login-card h2{
+    text-align: center;
 }
 
 /* Card heading */
