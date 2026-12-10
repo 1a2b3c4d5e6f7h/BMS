@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import './Login.css';
+const API_URL = import.meta.env.VITE_API_URL;
 
 function Login({ onLogin }) {
     const [email, setEmail] = useState('');
@@ -15,7 +16,7 @@ function Login({ onLogin }) {
 
         try {
             const response = await fetch(
-                'http://localhost:3001/api/auth/login',
+                `${API_URL}/api/auth/login`,
                 {
                     method: 'POST',
                     headers: {
@@ -45,6 +46,7 @@ function Login({ onLogin }) {
         }
     }
 
+   
     return (
         <main className="login-page">
              <div className="login-brand">
@@ -52,11 +54,7 @@ function Login({ onLogin }) {
              </div>
 
              <section className="login-card">
-                {/* <div className="login-heading">
-                    <h2>Welcome back</h2>
-                    <p>Sign in to access your account</p>
-                </div> */}
-            {/* <h1>Bank Management System</h1> */}
+               
             <h2>Customer Login</h2>
 
             <form onSubmit={handleSubmit} className="login-form">
@@ -65,6 +63,7 @@ function Login({ onLogin }) {
                         <label htmlFor="email">Email address</label>
                         <input
                             id="email"
+                            name="email"
                             type="email"
                             placeholder="Enter your email"
                             autoComplete="username"
@@ -80,13 +79,14 @@ function Login({ onLogin }) {
                     <label htmlFor="password">Password</label>
                     <input
                         id="password"
+                        name="password"
                         type="password"
                         placeholder="Enter your password"
                         autoComplete="current-password"
                         value={password}
-                        onChange={(event) => setPassword(event.target.value)
+                        onChange={(event) => setPassword(event.target.value)}
 
-                        }
+                    
                         required
                     />
                 </div>

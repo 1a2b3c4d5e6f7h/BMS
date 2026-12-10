@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import AccountSummary from '../components/AccountSummary';
 import './Dashboard.css';
-function Dashboard({ user, token }) {
+const API_URL = import.meta.env.VITE_API_URL;
+function Dashboard({ user, token, onLogout }) {
 
     // ==========================================
     // 1. STATE VARIABLES
@@ -44,11 +45,7 @@ function Dashboard({ user, token }) {
 
     // ID of the currently selected account
     const accountId = selectedAccount?.account_id;
-
-    // Keeps track of the latest selected account ID.
-    const selectedAccountIdRef = useRef(accountId);
-    selectedAccountIdRef.current = accountId;
-
+   const selectedAccountIdRef = useRef(accountId);
 
     // ==========================================
     // 2. FETCH CUSTOMER ACCOUNTS
@@ -60,7 +57,7 @@ function Dashboard({ user, token }) {
         async function fetchAccounts() {
             try {
                 const response = await fetch(
-                    `http://localhost:3001/api/customers/${user.customer_id}/accounts`,
+                    `${API_URL}/api/customers/${user.customer_id}/accounts`,
                     {
                         method: 'GET',
                         headers: {
@@ -121,7 +118,7 @@ function Dashboard({ user, token }) {
 
             try {
                 const response = await fetch(
-                    `http://localhost:3001/api/accounts/${accountId}/summary`,
+                    `${API_URL}/api/accounts/${accountId}/summary`,
                     {
                         method: 'GET',
                         headers: {
@@ -182,7 +179,7 @@ function Dashboard({ user, token }) {
 
             try {
                 const response = await fetch(
-                    `http://localhost:3001/api/accounts/${accountId}/transactions`,
+                    `${API_URL}/api/accounts/${accountId}/transactions`,
                     {
                         method: 'GET',
                         headers: {
@@ -231,7 +228,7 @@ function Dashboard({ user, token }) {
         // Send both GET requests at the same time.
         const [summaryResponse, transactionsResponse] = await Promise.all([
             fetch(
-                `http://localhost:3001/api/accounts/${accountIdToRefresh}/summary`,
+                `${API_URL}/api/accounts/${accountIdToRefresh}/summary`,
                 {
                     headers: {
                         Authorization: `Bearer ${token}`
@@ -240,7 +237,7 @@ function Dashboard({ user, token }) {
             ),
 
             fetch(
-                `http://localhost:3001/api/accounts/${accountIdToRefresh}/transactions`,
+                `${API_URL}/api/accounts/${accountIdToRefresh}/transactions`,
                 {
                     headers: {
                         Authorization: `Bearer ${token}`
@@ -281,14 +278,17 @@ function Dashboard({ user, token }) {
     // ==========================================
 
     async function handleDeposit() {
-        const amount = Number(depositAmount);
+        const amount = depositAmount.trim();
 
         if (!accountId) {
             setDepositMessage('Please select an account first.');
             return;
         }
 
-        if (!Number.isFinite(amount) || amount <= 0) {
+        if ( !/^\d+(\.\d{1,2})?$/.test(amount) ||
+            !Number.isFinite(Number(amount)) ||
+            Number(amount) <= 0)
+             {
             setDepositMessage('Enter a valid deposit amount.');
             return;
         }
@@ -300,7 +300,7 @@ function Dashboard({ user, token }) {
 
         try {
             const response = await fetch(
-                `http://localhost:3001/api/accounts/${accountIdToUpdate}/deposit`,
+                `${API_URL}/api/accounts/${accountIdToUpdate}/deposit`,
                 {
                     method: 'POST',
                     headers: {
@@ -308,7 +308,7 @@ function Dashboard({ user, token }) {
                         Authorization: `Bearer ${token}`
                     },
                     body: JSON.stringify({
-                        amount: depositAmount
+                        amount: amount
                     })
                 }
             );
@@ -346,15 +346,17 @@ function Dashboard({ user, token }) {
     // ==========================================
 
     async function handleWithdraw() {
-        const amount = Number(withdrawAmount);
+        const amount =withdrawAmount.trim();
 
         if (!accountId) {
             setWithdrawMessage('Please select an account first.');
             return;
         }
 
-        if (!Number.isFinite(amount) || amount <= 0) {
-            setWithdrawMessage('Enter a valid withdrawal amount.');
+        if ( !/^\d+(\.\d{1,2})?$/.test(amount) ||
+            !Number.isFinite(Number(amount)) ||
+              Number(amount) <= 0) {
+            setWithdrawMessage('Enter a valid positive amount with at most two decimal places.');
             return;
         }
 
@@ -365,7 +367,7 @@ function Dashboard({ user, token }) {
 
         try {
             const response = await fetch(
-                `http://localhost:3001/api/accounts/${accountIdToUpdate}/withdraw`,
+                `${API_URL}/api/accounts/${accountIdToUpdate}/withdraw`,
                 {
                     method: 'POST',
                     headers: {
@@ -373,7 +375,7 @@ function Dashboard({ user, token }) {
                         Authorization: `Bearer ${token}`
                     },
                     body: JSON.stringify({
-                        amount: withdrawAmount
+                        amount: amount
                     })
                 }
             );
@@ -464,7 +466,7 @@ function Dashboard({ user, token }) {
 
             // 5. Send transfer request to the backend.
             const response = await fetch(
-                'http://localhost:3001/api/transfers',
+                `${API_URL}/api/transfers`,
                 {
                     method: 'POST',
                     headers: {
@@ -554,10 +556,7 @@ function Dashboard({ user, token }) {
     // 10. DASHBOARD UI
     // ==========================================
 
- 
-    // ==========================================
-    // 10. DASHBOARD UI
-    // ==========================================
+
 
     return (
         <main className="dashboard-page">
@@ -572,6 +571,12 @@ function Dashboard({ user, token }) {
                 <div className="welcome-section">
                     <h2>Welcome back</h2>
                     <p>{user.email}</p>
+                     <button
+            className="logout-button"
+            onClick={onLogout}
+        >
+            Logout
+        </button>
                 </div>
             </header>
 
@@ -599,7 +604,11 @@ function Dashboard({ user, token }) {
                                             : ''
                                     }`}
                                     key={account.account_id}
-                                    onClick={() => setSelectedAccount(account)}
+                                    
+                                    onClick={() => {
+                                              selectedAccountIdRef.current = account.account_id;
+                                              setSelectedAccount(account);
+                                        }}
                                     disabled={accountId === account.account_id}
                                 >
                                     <span className="account-button-label">
@@ -674,6 +683,7 @@ function Dashboard({ user, token }) {
                             )}
 
                         {!transactionsLoading &&
+                           !transactionsError &&
                             transactions.length > 0 && (
                                 <div className="transaction-list">
                                     {transactions.map((transaction) => (
