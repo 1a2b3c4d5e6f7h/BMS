@@ -2,6 +2,7 @@
 const pool = require('../../config/db');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 // Middleware to authenticate JWT token and attach user info to request
 async function register(req, res) {
     const { full_name, phone, email, password } = req.body;
@@ -121,7 +122,8 @@ async function login(req, res) {
             message: 'Email and password are required.'
         });
     }
-
+  let client;
+  let transactionStarted = false;
     try {
         // 2. Find user by email
         const result = await pool.query(
@@ -161,27 +163,77 @@ async function login(req, res) {
                 message: 'Your account is disabled.'
             });
         }
+        
 
-        // 5. Generate JWT
-        const token = jwt.sign(
+        // 5. Generate a unique device session ID
+        const sessionId = crypto.randomUUID();
+
+        // 6. Generate a secure refresh token
+        const refreshToken = crypto.randomBytes(32).toString('hex');
+
+        // 7. Hash the refresh token before database storage
+        const tokenHash = crypto
+            .createHash('sha256')
+            .update(refreshToken)
+            .digest('hex');
+
+        // 8. Create device session and refresh-token record
+        client = await pool.connect();
+
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        const sessionResult = await client.query(
+            `INSERT INTO auth_sessions
+                (session_id, user_id, expires_at, device_info)
+             VALUES
+                ($1, $2, NOW() + INTERVAL '30 days', $3)
+             RETURNING session_id`,
+            [
+                sessionId,
+                user.user_id,
+                req.get('user-agent') || null
+            ]
+        );
+
+        await client.query(
+            `INSERT INTO refresh_tokens
+                (session_id, token_hash, expires_at)
+             VALUES
+                ($1, $2, NOW() + INTERVAL '7 days')`,
+            [sessionResult.rows[0].session_id, tokenHash]
+        );
+
+       // 9. Generate short-lived access JWT
+        const accessToken = jwt.sign(
             {
                 userId: user.user_id,
                 customerId: user.customer_id,
                 role: user.role,
-                tokenVersion: user.token_version
+                tokenVersion: user.token_version,
+                sessionId
             },
             process.env.JWT_SECRET,
             {
-                expiresIn: process.env.JWT_EXPIRES_IN || '1h'
+                expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m'
             }
-        );
-
-        // 6. Return token and safe user information
+         );
+           await client.query('COMMIT'); 
+           transactionStarted = false;
+            // 10. Store refresh token in HTTP-only cookie
+        res.cookie('refreshToken', refreshToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+            path: '/api/auth'
+        });
+        // 11. Return access token and safe user information
         return res.status(200).json({
             status: 'success',
             message: 'Login successful.',
             data: {
-                token,
+                token: accessToken,
                 user: {
                     user_id: user.user_id,
                     customer_id: user.customer_id,
@@ -193,6 +245,13 @@ async function login(req, res) {
         });
 
     } catch (error) {
+         if (client && transactionStarted) {
+            try{
+            await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Rollback failed:', rollbackError.message);
+            }
+        }
         console.error('Login failed:', error);
 
         return res.status(500).json({
@@ -200,31 +259,380 @@ async function login(req, res) {
             message: 'Internal server error.'
         });
     }
+    finally {
+        if (client) {
+            client.release();
+        }
+    }
 }
-// Logout function to invalidate all existing sessions by incrementing the token version
-async function logout(req, res) {
+
+async function refresh(req, res) {
+    const refreshToken = req.cookies?.refreshToken;
+
+    // Step 1: Ensure the browser supplied a refresh token.
+    if (!refreshToken) {
+        return res.status(401).json({
+            status: 'error',
+            message: 'Refresh token is missing. Please log in again.'
+        });
+    }
+
+    // Step 2: Hash the received token.
+    const tokenHash = crypto
+        .createHash('sha256')
+        .update(refreshToken)
+        .digest('hex');
+
+    let client;
+    let transactionStarted = false;
+
     try {
-        const result = await pool.query(
-            `UPDATE users
-             SET token_version = token_version + 1
-             WHERE user_id = $1
-             RETURNING user_id`,
-            [req.user.userId]
+        client = await pool.connect();
+
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        // Step 3: Find and lock the refresh token,
+        // its device session, and its user record.
+        const result = await client.query(
+            `SELECT
+                rt.refresh_token_id,
+                rt.session_id,
+                rt.expires_at AS refresh_expires_at,
+                rt.revoked_at AS refresh_revoked_at,
+                rt.replaced_by_token_id,
+
+                s.user_id,
+                s.expires_at AS session_expires_at,
+                s.revoked_at AS session_revoked_at,
+
+                u.customer_id,
+                u.email,
+                u.role,
+                u.status,
+                u.token_version
+
+             FROM refresh_tokens rt
+             JOIN auth_sessions s
+               ON s.session_id = rt.session_id
+             JOIN users u
+               ON u.user_id = s.user_id
+
+             WHERE rt.token_hash = $1
+
+             FOR UPDATE OF rt, s, u`,
+            [tokenHash]
         );
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({
+        const record = result.rows[0];
+
+        // Step 4: Reject an unknown refresh token.
+        if (!record) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            res.clearCookie('refreshToken', {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                path: '/api/auth'
+            });
+
+            return res.status(401).json({
                 status: 'error',
-                message: 'User account not found.'
+                message: 'Invalid refresh token. Please log in again.'
             });
         }
 
+        const sessionIsActive =
+            !record.session_revoked_at &&
+            new Date(record.session_expires_at) > new Date();
+
+        const userIsActive = record.status === 'ACTIVE';
+
+        // Step 5: Check the user and device session.
+        if (
+            !sessionIsActive ||
+            !userIsActive
+        ) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            res.clearCookie('refreshToken', {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                path: '/api/auth'
+            });
+
+            return res.status(401).json({
+                status: 'error',
+                message: 'Your session is invalid. Please log in again.'
+            });
+        }
+
+       
+
+        // Step 6: Detect reuse of an already rotated refresh token.
+        if (record.refresh_revoked_at) {
+
+            if (record.replaced_by_token_id !== null) {
+                // A previously rotated token was presented again.
+                // Revoke this device session and all its refresh tokens.
+                await client.query(
+                    `UPDATE auth_sessions
+                     SET revoked_at = NOW()
+                     WHERE session_id = $1
+                       AND revoked_at IS NULL`,
+                    [record.session_id]
+                );
+
+                await client.query(
+                    `UPDATE refresh_tokens
+                     SET revoked_at = COALESCE(revoked_at, NOW())
+                     WHERE session_id = $1`,
+                    [record.session_id]
+                );
+
+                await client.query('COMMIT');
+                transactionStarted = false;
+
+                res.clearCookie('refreshToken', {
+                    httpOnly: true,
+                    secure: process.env.NODE_ENV === 'production',
+                    sameSite: 'lax',
+                    path: '/api/auth'
+                });
+
+                return res.status(401).json({
+                    status: 'error',
+                    message: 'Refresh token reuse detected. This device session has been revoked.'
+                });
+            }
+
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            res.clearCookie('refreshToken', {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                path: '/api/auth'
+            });
+
+            return res.status(401).json({
+                status: 'error',
+                message: 'Refresh token has been revoked. Please log in again.'
+            });
+        }
+
+        // Step 7: Reject an expired refresh token.
+        if (new Date(record.refresh_expires_at) <= new Date()) {
+            await client.query(
+                `UPDATE refresh_tokens
+                 SET revoked_at = NOW()
+                 WHERE refresh_token_id = $1`,
+                [record.refresh_token_id]
+            );
+
+            await client.query('COMMIT');
+            transactionStarted = false;
+
+            res.clearCookie('refreshToken', {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                path: '/api/auth'
+            });
+
+            return res.status(401).json({
+                status: 'error',
+                message: 'Refresh token has expired. Please log in again.'
+            });
+        }
+
+        // Step 8: Generate a replacement refresh token.
+        const newRefreshToken = crypto.randomBytes(32).toString('hex');
+
+        const newTokenHash = crypto
+            .createHash('sha256')
+            .update(newRefreshToken)
+            .digest('hex');
+
+        // Step 9: Store the new refresh token.
+        const newTokenResult = await client.query(
+            `INSERT INTO refresh_tokens
+                (session_id, token_hash, expires_at)
+             VALUES
+                (
+                    $1,
+                    $2,
+                    LEAST(NOW() + INTERVAL '7 days', $3)
+                )
+             RETURNING refresh_token_id`,
+            [
+                record.session_id,
+                newTokenHash,
+                record.session_expires_at
+            ]
+        );
+
+        const newRefreshTokenId =
+            newTokenResult.rows[0].refresh_token_id;
+
+        // Step 10: Revoke the old token and link it to its replacement.
+        await client.query(
+            `UPDATE refresh_tokens
+             SET revoked_at = NOW(),
+                 replaced_by_token_id = $1
+             WHERE refresh_token_id = $2`,
+            [
+                newRefreshTokenId,
+                record.refresh_token_id
+            ]
+        );
+
+        // Step 11: Update session activity.
+        await client.query(
+            `UPDATE auth_sessions
+             SET last_used_at = NOW()
+             WHERE session_id = $1`,
+            [record.session_id]
+        );
+
+        // Step 12: Generate a new short-lived access JWT.
+        const accessToken = jwt.sign(
+            {
+                userId: record.user_id,
+                customerId: record.customer_id,
+                role: record.role,
+                tokenVersion: record.token_version,
+                sessionId: record.session_id
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m'
+            }
+        );
+
+        // Step 13: Commit the token rotation.
+        await client.query('COMMIT');
+        transactionStarted = false;
+
+        // Step 14: Replace the browser's refresh-token cookie.
+        res.cookie('refreshToken', newRefreshToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+            path: '/api/auth'
+        });
+
+        // Step 15: Return the new access token and user information.
         return res.status(200).json({
             status: 'success',
-            message: 'Logged out successfully. All existing sessions have been invalidated.'
+            message: 'Session refreshed successfully.',
+            data: {
+                token: accessToken,
+                user: {
+                    user_id: record.user_id,
+                    customer_id: record.customer_id,
+                    email: record.email,
+                    role: record.role
+                }
+            }
         });
 
     } catch (error) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Refresh rollback failed:', rollbackError);
+            }
+        }
+
+        console.error('Token refresh failed:', error);
+
+        return res.status(500).json({
+            status: 'error',
+            message: 'Internal server error.'
+        });
+
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+}
+
+// Logout function to invalidate all existing sessions by incrementing the token version
+async function logout(req, res) {
+     let client;
+    let transactionStarted = false;
+    try {
+        // Step 1: Obtain a database connection.
+        client = await pool.connect();
+
+        // Step 2: Start a transaction.
+        await client.query('BEGIN');
+        transactionStarted = true;
+        // Step 3: Revoke only the current device session.
+        const sessionResult = await client.query(
+            `UPDATE auth_sessions
+             SET revoked_at = NOW()
+             WHERE session_id = $1
+               AND user_id = $2
+               AND revoked_at IS NULL
+             RETURNING session_id`,
+            [req.user.sessionId, req.user.userId]
+        );
+
+
+     if (sessionResult.rows.length === 0) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            return res.status(401).json({
+                status: 'error',
+                message: 'Session is already invalid or revoked.'
+            });
+        }
+           // Step 4: Revoke all refresh tokens belonging to this session.
+        await client.query(
+            `UPDATE refresh_tokens
+             SET revoked_at = NOW()
+             WHERE session_id = $1
+               AND revoked_at IS NULL`,
+            [req.user.sessionId]
+        );
+
+        // Step 5: Commit both database changes.
+        await client.query('COMMIT');
+        transactionStarted = false;
+
+        // Step 6: Clear the refresh-token cookie in the browser.
+        res.clearCookie('refreshToken', {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/api/auth'
+        });
+
+       // Step 7: Return success.
+        return res.status(200).json({
+            status: 'success',
+            message: 'Logged out successfully.'
+        });
+
+    } catch (error) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Logout rollback failed:', rollbackError);
+            }
+        }
         console.error('Logout failed:', error.message);
 
         return res.status(500).json({
@@ -232,6 +640,11 @@ async function logout(req, res) {
             message: 'Internal server error.'
         });
     }
+    finally {
+        if (client) {
+            client.release();
+        }
+    }
 }
 
-module.exports = { register, login, logout };
+module.exports = { register, login, logout, refresh };

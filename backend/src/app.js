@@ -6,12 +6,16 @@ const accountRoutes = require('./modules/accounts/account.routes');
 const transferRoutes = require('./modules/transfers/transfer.routes');
 const authRoutes = require('./modules/auth/auth.routes');
 const cors = require('cors');
+const cookieParser = require('cookie-parser');
+
 
 const app = express();
 app.use(cors({
-    origin: 'http://localhost:5173'
+    origin: 'http://localhost:5173',
+    credentials: true
 }));
 
+app.use(cookieParser());
 app.use(express.json());
 app.use('/api/customers', customerRoutes);
 app.use('/api/auth', authRoutes);

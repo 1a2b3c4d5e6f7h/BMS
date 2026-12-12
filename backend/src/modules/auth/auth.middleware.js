@@ -28,9 +28,19 @@ async function authenticateToken(req, res, next) {
             message: 'Invalid or expired token.'
         });
     }
+      // Step 2: Require a session ID in the access token.
+    if (
+        typeof decoded.sessionId !== 'string' ||
+        !decoded.sessionId
+    ) {
+        return res.status(401).json({
+            status: 'error',
+            message: 'Invalid session. Please log in again.'
+        });
+    }
 
     try {
-        // Step 2: Retrieve the user's current database information.
+        // Step 3: Retrieve the user's current database information.
         const result = await pool.query(
             `SELECT user_id, customer_id, role, status, token_version
              FROM users
@@ -38,7 +48,7 @@ async function authenticateToken(req, res, next) {
             [decoded.userId]
         );
 
-        // Step 3: Ensure the user still exists.
+        // Step 4: Ensure the user still exists.
         if (result.rows.length === 0) {
             return res.status(401).json({
                 status: 'error',
@@ -46,7 +56,7 @@ async function authenticateToken(req, res, next) {
             });
         }
          const user = result.rows[0];
-        // Step 4: Check if the token version matches the current version in the database.
+         // Step 5: Check global token revocation.
         if (decoded.tokenVersion !== user.token_version) {
     return res.status(401).json({
         status: 'error',
@@ -55,7 +65,7 @@ async function authenticateToken(req, res, next) {
 }
 
 
-        // Step 4: Reject disabled accounts.
+        // Step 6: Reject disabled accounts.
         if (user.status !== 'ACTIVE') {
             return res.status(403).json({
                 status: 'error',
@@ -63,14 +73,34 @@ async function authenticateToken(req, res, next) {
             });
         }
 
-        // Step 5: Attach current database information.
+
+        // Step 7: Verify that this device session is still active.
+        const sessionResult = await pool.query(
+            `SELECT session_id
+             FROM auth_sessions
+             WHERE session_id = $1
+               AND user_id = $2
+               AND revoked_at IS NULL
+               AND expires_at > NOW()`,
+            [decoded.sessionId, user.user_id]
+        );
+
+        if (sessionResult.rows.length === 0) {
+            return res.status(401).json({
+                status: 'error',
+                message: 'Your session is invalid or has expired. Please log in again.'
+            });
+        }
+
+        // Step 8: Attach trusted database information to the request.
         req.user = {
             userId: user.user_id,
             customerId: user.customer_id,
-            role: user.role
+            role: user.role,
+             sessionId: decoded.sessionId
         };
 
-        // Step 6: Continue to the next middleware.
+        // Step 8: Continue to the next middleware.
         next();
 
     } catch (error) {

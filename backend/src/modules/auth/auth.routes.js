@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 
-const { register, login, logout} = require('./auth.controller');
+const { register, login, logout,  refresh} = require('./auth.controller');
 const { authenticateToken } = require('./auth.middleware');
+
 
 
 
@@ -17,5 +18,6 @@ router.get('/me', authenticateToken, (req, res) => {
         }
     });
 });
+router.post('/refresh', refresh);
 
 module.exports = router;

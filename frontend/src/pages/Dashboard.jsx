@@ -556,7 +556,8 @@ function Dashboard({ user, token, onLogout }) {
                 method: 'POST',
                 headers: {
                 Authorization: `Bearer ${token}`
-                }
+                },
+                credentials: 'include'
             }
          );
 
@@ -567,7 +568,7 @@ function Dashboard({ user, token, onLogout }) {
               result.message || 'Logout failed.'
             );
      }
-
+ // Clear the React session after successful backend logout.
        onLogout();
 
      } catch (error) {
