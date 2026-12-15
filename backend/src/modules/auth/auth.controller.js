@@ -267,7 +267,9 @@ async function login(req, res) {
 }
 
 async function refresh(req, res) {
+   
     const refreshToken = req.cookies?.refreshToken;
+    
 
     // Step 1: Ensure the browser supplied a refresh token.
     if (!refreshToken) {
@@ -349,6 +351,7 @@ async function refresh(req, res) {
             new Date(record.session_expires_at) > new Date();
 
         const userIsActive = record.status === 'ACTIVE';
+        
 
         // Step 5: Check the user and device session.
         if (
@@ -469,7 +472,7 @@ async function refresh(req, res) {
                     $2,
                     LEAST(NOW() + INTERVAL '7 days', $3)
                 )
-             RETURNING refresh_token_id`,
+             RETURNING refresh_token_id, expires_at`,
             [
                 record.session_id,
                 newTokenHash,
@@ -520,11 +523,16 @@ async function refresh(req, res) {
         transactionStarted = false;
 
         // Step 14: Replace the browser's refresh-token cookie.
+           const refreshExpiresAt = new Date(
+               newTokenResult.rows[0].expires_at
+             );
+
+            const remainingTime = refreshExpiresAt.getTime() - Date.now();
         res.cookie('refreshToken', newRefreshToken, {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
             sameSite: 'lax',
-            maxAge: 7 * 24 * 60 * 60 * 1000,
+            maxAge: Math.max(0, remainingTime),
             path: '/api/auth'
         });
 
