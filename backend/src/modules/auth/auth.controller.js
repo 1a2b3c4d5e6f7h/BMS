@@ -651,5 +651,83 @@ async function logout(req, res) {
         }
     }
 }
+// Global logout function to invalidate all sessions for the user by incrementing the token version
+async function logoutAll(req, res) {
+    const client = await pool.connect();
+    let transactionStarted = false;
 
-module.exports = { register, login, logout, refresh };
+    try {
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        const userId = req.user.userId;
+
+        // This invalidates all previously issued access tokens.
+        await client.query(
+            `UPDATE users
+             SET token_version = token_version + 1
+             WHERE user_id = $1`,
+            [userId]
+        );
+
+        //  Revoke all refresh tokens belonging to this user's sessions.
+        await client.query(
+            `UPDATE refresh_tokens rt
+             SET revoked_at = NOW()
+             FROM auth_sessions s
+             WHERE rt.session_id = s.session_id
+               AND s.user_id = $1
+               AND rt.revoked_at IS NULL`,
+            [userId]
+        );
+
+        //  Revoke all active sessions belonging to this user.
+        await client.query(
+            `UPDATE auth_sessions
+             SET revoked_at = NOW()
+             WHERE user_id = $1
+               AND revoked_at IS NULL`,
+            [userId]
+        );
+
+        await client.query('COMMIT');
+        transactionStarted = false;
+
+        //  Remove the refresh-token cookie from this browser.
+        res.clearCookie('refreshToken', {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/api/auth'
+        });
+
+        return res.status(200).json({
+            status: 'success',
+            message: 'Logged out successfully from all devices.'
+        });
+
+    } catch (error) {
+        if (transactionStarted) {
+            await client.query('ROLLBACK');
+        }
+
+        console.error('Global logout error:', error);
+
+        return res.status(500).json({
+            status: 'error',
+            message: 'Unable to log out from all devices.'
+        });
+
+    } finally {
+        client.release();
+    }
+}
+
+
+module.exports = {
+                  register,
+                  login, 
+                  logout,
+                  logoutAll, 
+                  refresh
+              };
