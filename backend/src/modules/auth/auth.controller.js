@@ -265,7 +265,7 @@ async function login(req, res) {
         }
     }
 }
-
+ 
 async function refresh(req, res) {
    
     const refreshToken = req.cookies?.refreshToken;
@@ -353,43 +353,21 @@ async function refresh(req, res) {
         const userIsActive = record.status === 'ACTIVE';
         
 
-        // Step 5: Check the user and device session.
-        if (
-            !sessionIsActive ||
-            !userIsActive
-        ) {
-            await client.query('ROLLBACK');
-            transactionStarted = false;
-
-            res.clearCookie('refreshToken', {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
-                path: '/api/auth'
-            });
-
-            return res.status(401).json({
-                status: 'error',
-                message: 'Your session is invalid. Please log in again.'
-            });
-        }
-
-       
-
-        // Step 6: Detect reuse of an already rotated refresh token.
+  
+        // Step 5: Detect reuse BEFORE validating session status.
         if (record.refresh_revoked_at) {
 
             if (record.replaced_by_token_id !== null) {
-                // A previously rotated token was presented again.
-                // Revoke this device session and all its refresh tokens.
+
+                // Revoke the affected device session.
                 await client.query(
                     `UPDATE auth_sessions
-                     SET revoked_at = NOW()
-                     WHERE session_id = $1
-                       AND revoked_at IS NULL`,
+                     SET revoked_at = COALESCE(revoked_at, NOW())
+                     WHERE session_id = $1`,
                     [record.session_id]
                 );
 
+                // Revoke all refresh tokens belonging to this session.
                 await client.query(
                     `UPDATE refresh_tokens
                      SET revoked_at = COALESCE(revoked_at, NOW())
@@ -426,6 +404,25 @@ async function refresh(req, res) {
             return res.status(401).json({
                 status: 'error',
                 message: 'Refresh token has been revoked. Please log in again.'
+            });
+        }
+
+        // Step 6: Check the user and device session.
+        if (!sessionIsActive || !userIsActive) {
+
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            res.clearCookie('refreshToken', {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                path: '/api/auth'
+            });
+
+            return res.status(401).json({
+                status: 'error',
+                message: 'Your session is invalid. Please log in again.'
             });
         }
 
