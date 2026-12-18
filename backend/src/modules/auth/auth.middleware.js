@@ -117,6 +117,7 @@ async function authenticateToken(req, res, next) {
 async function authorizeAccountOwner(req, res, next) {
     const { id } = req.params;
     const customerId = req.user.customerId;
+    const role = req.user.role;
 
     // Validate account ID
     if (!/^[1-9]\d*$/.test(id)) {
@@ -126,13 +127,20 @@ async function authorizeAccountOwner(req, res, next) {
         });
     }
 
-    // Ensure the authenticated user is a customer
-    if (!customerId) {
+     // 2. Administrators can access any account.
+    if (role === 'ADMIN' ) {
+        return next();
+    }
+
+    // 3. Employees cannot access customer-owned account routes
+    
+    if (role !== 'CUSTOMER' || !customerId) {
         return res.status(403).json({
             status: 'error',
             message: 'Customer access required.'
         });
     }
+
 
     try {
         const result = await pool.query(
@@ -206,13 +214,70 @@ function authorizeCustomerAccess(req, res, next) {
         message: 'Customer not found.'
     });
 }
+// Middleware to authorize read access to individual accounts
+async function authorizeAccountReadAccess(req, res, next) {
+    const { id } = req.params;
+    const { customerId, role } = req.user;
+
+    // 1. Validate account ID.
+    if (!/^[1-9]\d*$/.test(id)) {
+        return res.status(400).json({
+            status: 'error',
+            message: 'Invalid account ID.'
+        });
+    }
+
+    // 2. Employees and administrators have read access to all individual accounts.
+   
+    if (role === 'ADMIN' || role === 'EMPLOYEE') {
+        return next();
+    }
+
+    // 3. Customers must have a valid customer ID.
+    if (role !== 'CUSTOMER' || !customerId) {
+        return res.status(403).json({
+            status: 'error',
+            message: 'Customer access required.'
+        });
+    }
+
+    try {
+        // 4. Verify customer ownership.
+        const result = await pool.query(
+            `SELECT account_id
+             FROM bank_accounts
+             WHERE account_id = $1
+               AND customer_id = $2`,
+            [id, customerId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                status: 'error',
+                message: 'Account not found.'
+            });
+        }
+
+        return next();
+
+    } catch (error) {
+        console.error('Account read-access verification failed:', error);
+
+        return res.status(500).json({
+            status: 'error',
+            message: 'Internal server error.'
+        });
+    }
+}
+
 
 
 module.exports = {
     authenticateToken,
     authorizeAccountOwner,
     authorizeRoles,
-    authorizeCustomerAccess
+    authorizeCustomerAccess,
+    authorizeAccountReadAccess
 };
 
 

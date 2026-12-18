@@ -20,8 +20,9 @@ const {
 const {
     authenticateToken,
     authorizeAccountOwner,
+    authorizeAccountReadAccess,
     authorizeRoles
-} = require('../auth/auth.middleWare');
+} = require('../auth/auth.middleware'); 
 
 // Account creation and listing need separate role-based protection.
 // Only administrators can create accounts
@@ -43,35 +44,35 @@ router.get(
 router.get(
     '/:id/summary',
     authenticateToken,
-    authorizeAccountOwner,
+    authorizeAccountReadAccess,
     getAccountSummary
 );
 
 router.get(
     '/:id',
     authenticateToken,
-    authorizeAccountOwner,
+    authorizeAccountReadAccess,
     getAccountById
 );
 
 router.get(
     '/:id/balance',
     authenticateToken,
-    authorizeAccountOwner,
+    authorizeAccountReadAccess,
     checkBalance
 );
 
 router.get(
     '/:id/transactions',
     authenticateToken,
-    authorizeAccountOwner,
+    authorizeAccountReadAccess,
     getAccountTransactions
 );
 
 router.get(
     '/:id/statement',
     authenticateToken,
-    authorizeAccountOwner,
+    authorizeAccountReadAccess,
     getAccountStatement
 );
 

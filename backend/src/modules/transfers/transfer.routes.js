@@ -8,7 +8,7 @@ const {
 const {
     authenticateToken,
     authorizeRoles
-} = require('../auth/auth.middleWare');
+} = require('../auth/auth.middleware');
 
 router.post(
     '/', 

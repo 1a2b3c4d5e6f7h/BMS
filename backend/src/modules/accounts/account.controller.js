@@ -212,14 +212,15 @@ return res.status(200).json({
 }
 //........getAccountById........!!!!
 async function getAccountById(req, res) {
+    
     try {
-        const { account_id } = req.params;
+        const { id } = req.params;
 
         const result = await pool.query(
             'SELECT * FROM bank_accounts WHERE account_id = $1',
-            [account_id]
+            [id]
         );
-
+        
         if (result.rows.length === 0) {
             return res.status(404).json({
                 status: 'error',
@@ -244,7 +245,7 @@ async function getAccountById(req, res) {
 //.....updateAccount status........!!!!
 async function updateAccountStatus(req, res) {
     try {
-        const { account_id } = req.params;
+        const { id } = req.params;
         const { status } = req.body;
           // Validate the requested status.
         if (!['ACTIVE', 'FROZEN', 'CLOSED'].includes(status)) {
@@ -256,7 +257,7 @@ async function updateAccountStatus(req, res) {
 
         const result = await pool.query(
             'UPDATE bank_accounts SET status = $1 WHERE account_id = $2 RETURNING *',
-            [status, account_id]
+            [status, id]
         );
 
         if (result.rows.length === 0) {
@@ -345,16 +346,16 @@ async function deposit(req, res) {
 
         const account = accountResult.rows[0];
 
-        // 6. Prevent deposits into closed accounts.
-        if (account.status === 'CLOSED') {
-            await client.query('ROLLBACK');
-            transactionStarted = false;
-
-            return res.status(400).json({
-                status: 'error',
-                message: 'Cannot deposit into a closed account.'
-            });
-        }
+        // 6. Allow deposits only into active accounts.
+         if (account.status !== 'ACTIVE') {
+           await client.query('ROLLBACK');
+           transactionStarted = false;
+  
+          return res.status(409).json({
+          status: 'error',
+          message: 'Deposits are allowed only into active accounts.'
+         });
+      }
 
         // 7. Update the account balance.
         const balanceResult = await client.query(
@@ -490,7 +491,7 @@ async function withdraw(req, res) {
             await client.query('ROLLBACK');
             transactionStarted = false;
 
-            return res.status(400).json({
+            return res.status(409).json({
                 status: 'error',
                 message: 'Withdrawals are allowed only from active accounts.'
             });
