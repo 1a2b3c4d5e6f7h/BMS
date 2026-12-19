@@ -1,5 +1,6 @@
 
 const pool = require('../../config/db');
+ const { createAuditLog } = require('../audit/audit.service');
 //........Create a new bank account........!!!!
 
 async function createAccount(req, res) {
@@ -284,6 +285,7 @@ async function updateAccountStatus(req, res) {
 //........Deposit into an account........!!!!
 
 async function deposit(req, res) {
+   
     let client;
     let transactionStarted = false;
 
@@ -374,12 +376,27 @@ async function deposit(req, res) {
              RETURNING *`,
             [id, amountText]
         );
-
-        // 9. Commit both database changes.
-        await client.query('COMMIT');
+       // 9. Record the deposit audit event.
+        await createAuditLog(client, {
+            user_id: req.user.userId,
+            actor_role: req.user.role,
+            action: 'DEPOSIT_COMPLETED',
+            entity_type: 'BANK_ACCOUNT',
+            entity_id: id,
+            result: 'SUCCESS',
+            details: {
+                account_id: id,
+                amount: amountText,
+                transaction_id: transactionResult.rows[0].transaction_id
+            },
+            ip_address: req.ip,
+            user_agent: req.get('user-agent') || null
+        });
+        // 10. Commit all withdrawal related changes.
+      await client.query('COMMIT');
         transactionStarted = false;
 
-        // 10. Return the result.
+        // 11. Return the result.
         return res.status(201).json({
             status: 'success',
             message: 'Deposit completed successfully.',
@@ -525,8 +542,23 @@ async function withdraw(req, res) {
              RETURNING *`,
             [id, amountText]
         );
-
-        // 10. Commit both changes.
+        // 10. Record the withdrawal audit event.
+        await createAuditLog(client, {
+            user_id: req.user.userId,
+            actor_role: req.user.role,
+            action: 'WITHDRAWAL_COMPLETED',
+            entity_type: 'BANK_ACCOUNT',
+            entity_id: id,
+            result: 'SUCCESS',
+            details: {
+                account_id: id,
+                amount: amountText,
+                transaction_id: transactionResult.rows[0].transaction_id
+            },
+            ip_address: req.ip,
+            user_agent: req.get('user-agent') || null
+        });
+        // 11. Commit Transaction changes.
         await client.query('COMMIT');
         transactionStarted = false;
 
