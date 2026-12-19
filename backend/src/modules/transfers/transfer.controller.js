@@ -1,5 +1,6 @@
 
 const pool = require('../../config/db');
+const { createAuditLog } = require('../audit/audit.service');
 
 async function createTransfer(req, res) {
     let client;
@@ -295,6 +296,22 @@ async function createTransfer(req, res) {
             WHERE transfer_id = $2`,
             [JSON.stringify(responsePayload), transferId]
         );
+        // Record the successful transfer in the audit log.
+    await createAuditLog(client, {
+        user_id: req.user.userId,
+        actor_role: req.user.role,
+        action: 'TRANSFER_COMPLETED',
+        entity_type: 'TRANSFER',
+        entity_id: transferId,
+        result: 'SUCCESS',
+        details: {
+            source_account_id: sourceAccount.account_id,
+            destination_account_id: destinationAccount.account_id,
+            amount: normalizedAmount
+        },
+        ip_address: req.ip,
+        user_agent: req.get('user-agent') || null
+    });
         // 19. Commit all database changes.
         await client.query('COMMIT');
         transactionStarted = false;
