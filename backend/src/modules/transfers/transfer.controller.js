@@ -11,6 +11,17 @@ async function createTransfer(req, res) {
             destination_account_number,
             amount
         } = req.body ?? {};
+        const idempotencyKey = req.get('Idempotency-Key');
+
+        if (
+            typeof idempotencyKey !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)
+            ) {
+                return res.status(400).json({
+                status: 'error',
+                message: 'A valid Idempotency-Key UUID header is required.'
+                });
+            }
 
         // 1. Validate source account ID.
         if (!/^[1-9]\d*$/.test(String(source_account_id ?? ''))) {
@@ -51,23 +62,19 @@ async function createTransfer(req, res) {
                 message: 'Transfer amount must be a valid positive number with at most two decimal places.'
             });
         }
-
+        const normalizedAmount = Number(amountText).toFixed(2);
         // 4. Get a database connection.
         client = await pool.connect();
 
         // 5. Start database transaction.
         await client.query('BEGIN');
         transactionStarted = true;
-
         // 6. Find and lock both accounts.
-        // Source is identified by account ID.
-        // Destination is identified by account number.
-        // ORDER BY ensures a consistent locking order.
         const accountsResult = await client.query(
             `SELECT account_id, account_number, customer_id, status, balance
              FROM bank_accounts
              WHERE account_id = $1
-                OR account_number = $2
+             OR account_number = $2
              ORDER BY account_id
              FOR UPDATE`,
             [source_account_id, destinationAccountNumber]
@@ -144,9 +151,68 @@ async function createTransfer(req, res) {
                 message: 'The destination account must be active.'
             });
         }
+        // 13. Create transfer record.
+         const transferResult = await client.query(
+        `INSERT INTO transfers
+            (source_account_id, destination_account_id, amount, status, idempotency_key)
+        VALUES ($1, $2, $3, 'PENDING', $4)
+        ON CONFLICT (idempotency_key) DO NOTHING
+        RETURNING *`,
+        [
+            source_account_id,
+            destinationAccount.account_id,
+            normalizedAmount,
+            idempotencyKey
+           ]
+       );
+                if (transferResult.rows.length === 0) {
+            const existingResult = await client.query(
+                `SELECT
+                    transfer_id,
+                    source_account_id,
+                    destination_account_id,
+                    amount,
+                    response_payload
+                FROM transfers
+                WHERE idempotency_key = $1`,
+                [idempotencyKey]
+            );
 
-        // 13. Deduct money from the source account.
-        // The balance condition prevents overdrawing.
+            const existingTransfer = existingResult.rows[0];
+
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+
+            if (!existingTransfer) {
+                return res.status(500).json({
+                    status: 'error',
+                    message: 'Unable to retrieve the original transfer.'
+                });
+            }
+
+            const sameRequest =
+                String(existingTransfer.source_account_id) === String(source_account_id) &&
+                String(existingTransfer.destination_account_id) === String(destinationAccount.account_id) &&
+                 Number(existingTransfer.amount).toFixed(2) === Number(normalizedAmount).toFixed(2);
+
+            if (!sameRequest) {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'This idempotency key was already used for a different transfer.'
+                });
+            }
+
+            if (!existingTransfer.response_payload) {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'The original transfer response is not available.'
+                });
+            }
+
+
+            return res.status(200).json(existingTransfer.response_payload);
+        }
+        // 14. Deduct money from the source account.
         const balanceResult = await client.query(
             `UPDATE bank_accounts
              SET balance = balance - $1
@@ -165,20 +231,6 @@ async function createTransfer(req, res) {
                 message: 'Insufficient balance. Transfer amount cannot exceed available balance.'
             });
         }
-
-        // 14. Create transfer record.
-        const transferResult = await client.query(
-            `INSERT INTO transfers
-                (source_account_id, destination_account_id, amount, status)
-             VALUES ($1, $2, $3, 'PENDING')
-             RETURNING *`,
-            [
-                source_account_id,
-                destinationAccount.account_id,
-                amountText
-            ]
-        );
-
         const transferId = transferResult.rows[0].transfer_id;
 
         // 15. Add money to the destination account.
@@ -220,17 +272,15 @@ async function createTransfer(req, res) {
              RETURNING *`,
             [transferId]
         );
-
-        // 19. Commit all database changes.
-        await client.query('COMMIT');
-        transactionStarted = false;
-
-        // 20. Return successful response.
-        return res.status(201).json({
+        const {
+            response_payload,
+            ...transfer
+        } = completedTransferResult.rows[0];
+        const responsePayload = {
             status: 'success',
             message: 'Transfer completed successfully.',
             data: {
-                transfer: completedTransferResult.rows[0],
+                transfer,
                 source_account: balanceResult.rows[0],
                 destination_account: destinationBalanceResult.rows[0],
                 transactions: [
@@ -238,7 +288,19 @@ async function createTransfer(req, res) {
                     incomingResult.rows[0]
                 ]
             }
-        });
+        };
+         await client.query(
+            `UPDATE transfers
+            SET response_payload = $1::jsonb
+            WHERE transfer_id = $2`,
+            [JSON.stringify(responsePayload), transferId]
+        );
+        // 19. Commit all database changes.
+        await client.query('COMMIT');
+        transactionStarted = false;
+
+        // 20. Return successful response.
+        return res.status(201).json(responsePayload);
 
     } catch (error) {
 
