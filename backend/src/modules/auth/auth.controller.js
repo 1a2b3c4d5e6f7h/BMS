@@ -1,271 +1,365 @@
 
-const pool = require('../../config/db');
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
-// Middleware to authenticate JWT token and attach user info to request
-async function register(req, res) {
-    const { full_name, phone, email, password } = req.body;
+    const pool = require('../../config/db');
+    const { createAuditLog } = require('../audit/audit.service');
+    const bcrypt = require('bcrypt');
+    const jwt = require('jsonwebtoken');
+    const crypto = require('crypto');
+    // Middleware to authenticate JWT token and attach user info to request
+    async function register(req, res) {
+        const { full_name, phone, email, password } = req.body;
 
-    // 1. Validate required fields
-    if (!full_name || !email || !password) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Full name, email and password are required.'
-        });
-    }
-
-    const name = full_name.trim();
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!name || name.length > 150) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Full name must contain 1 to 150 characters.'
-        });
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
-        normalizedEmail.length > 254) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Please provide a valid email address.'
-        });
-    }
-
-    if (typeof password !== 'string' || password.length < 8) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Password must contain at least 8 characters.'
-        });
-    }
-
-    // 2. Hash password before database operations
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    const client = await pool.connect();
-
-    try {
-        await client.query('BEGIN');
-
-        // 3. Create customer record
-        const customerResult = await client.query(
-            `INSERT INTO customers (full_name, phone, email)
-             VALUES ($1, $2, $3)
-             RETURNING customer_id, full_name, phone, email`,
-            [name, phone?.trim() || null, normalizedEmail]
-        );
-
-        const customer = customerResult.rows[0];
-
-        // 4. Create login account
-        const userResult = await client.query(
-            `INSERT INTO users
-                (customer_id, email, password_hash, role)
-             VALUES ($1, $2, $3, $4)
-             RETURNING user_id, customer_id, email, role, status`,
-            [
-                customer.customer_id,
-                normalizedEmail,
-                passwordHash,
-                'CUSTOMER'
-            ]
-        );
-
-        await client.query('COMMIT');
-
-        // 5. Return successful registration
-        return res.status(201).json({
-            status: 'success',
-            message: 'Customer registered successfully.',
-            data: {
-                customer,
-                user: userResult.rows[0]
-            }
-        });
-
-    } catch (error) {
-        await client.query('ROLLBACK');
-
-        if (error.code === '23505') {
-            return res.status(409).json({
+        // 1. Validate required fields
+        if (!full_name || !email || !password) {
+            return res.status(400).json({
                 status: 'error',
-                message: 'An account with this email already exists.'
+                message: 'Full name, email and password are required.'
             });
         }
 
-        console.error('Registration failed:', error);
+        const name = full_name.trim();
+        const normalizedEmail = email.trim().toLowerCase();
 
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
-
-    } finally {
-        client.release();
-    }
-}
-//.....Login Path.....
-
-async function login(req, res) {
-    const { email, password } = req.body;
-
-    // 1. Validate input
-    if (
-        typeof email !== 'string' ||
-        typeof password !== 'string' ||
-        !email.trim() ||
-        !password
-    ) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Email and password are required.'
-        });
-    }
-  let client;
-  let transactionStarted = false;
-    try {
-        // 2. Find user by email
-        const result = await pool.query(
-            `SELECT user_id, customer_id, email,
-                    password_hash, role, status, token_version
-             FROM users
-             WHERE email = $1`,
-            [email.trim().toLowerCase()]
-        );
-
-        const user = result.rows[0];
-
-        // 3. Verify credentials
-        if (!user) {
-            return res.status(401).json({
+        if (!name || name.length > 150) {
+            return res.status(400).json({
                 status: 'error',
-                message: 'Invalid email or password.'
+                message: 'Full name must contain 1 to 150 characters.'
             });
         }
 
-        const passwordMatches = await bcrypt.compare(
-            password,
-            user.password_hash
-        );
-
-        if (!passwordMatches) {
-            return res.status(401).json({
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+            normalizedEmail.length > 254) {
+            return res.status(400).json({
                 status: 'error',
-                message: 'Invalid email or password.'
+                message: 'Please provide a valid email address.'
             });
         }
 
-        // 4. Check account status
-        if (user.status !== 'ACTIVE') {
-            return res.status(403).json({
+        if (typeof password !== 'string' || password.length < 8) {
+            return res.status(400).json({
                 status: 'error',
-                message: 'Your account is disabled.'
+                message: 'Password must contain at least 8 characters.'
             });
         }
-        
 
-        // 5. Generate a unique device session ID
-        const sessionId = crypto.randomUUID();
+        // 2. Hash password before database operations
+        const passwordHash = await bcrypt.hash(password, 12);
 
-        // 6. Generate a secure refresh token
-        const refreshToken = crypto.randomBytes(32).toString('hex');
+        const client = await pool.connect();
 
-        // 7. Hash the refresh token before database storage
-        const tokenHash = crypto
-            .createHash('sha256')
-            .update(refreshToken)
-            .digest('hex');
+        try {
+            await client.query('BEGIN');
 
-        // 8. Create device session and refresh-token record
-        client = await pool.connect();
+            // 3. Create customer record
+            const customerResult = await client.query(
+                `INSERT INTO customers (full_name, phone, email)
+                VALUES ($1, $2, $3)
+                RETURNING customer_id, full_name, phone, email`,
+                [name, phone?.trim() || null, normalizedEmail]
+            );
 
-        await client.query('BEGIN');
-        transactionStarted = true;
+            const customer = customerResult.rows[0];
 
-        const sessionResult = await client.query(
-            `INSERT INTO auth_sessions
-                (session_id, user_id, expires_at, device_info)
-             VALUES
-                ($1, $2, NOW() + INTERVAL '30 days', $3)
-             RETURNING session_id`,
-            [
-                sessionId,
-                user.user_id,
-                req.get('user-agent') || null
-            ]
-        );
+            // 4. Create login account
+            const userResult = await client.query(
+                `INSERT INTO users
+                    (customer_id, email, password_hash, role)
+                VALUES ($1, $2, $3, $4)
+                RETURNING user_id, customer_id, email, role, status`,
+                [
+                    customer.customer_id,
+                    normalizedEmail,
+                    passwordHash,
+                    'CUSTOMER'
+                ]
+            );
 
-        await client.query(
-            `INSERT INTO refresh_tokens
-                (session_id, token_hash, expires_at)
-             VALUES
-                ($1, $2, NOW() + INTERVAL '7 days')`,
-            [sessionResult.rows[0].session_id, tokenHash]
-        );
+            await client.query('COMMIT');
 
-       // 9. Generate short-lived access JWT
-        const accessToken = jwt.sign(
-            {
-                userId: user.user_id,
-                customerId: user.customer_id,
-                role: user.role,
-                tokenVersion: user.token_version,
-                sessionId
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m'
-            }
-         );
-           await client.query('COMMIT'); 
-           transactionStarted = false;
-            // 10. Store refresh token in HTTP-only cookie
-        res.cookie('refreshToken', refreshToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax',
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-            path: '/api/auth'
-        });
-        // 11. Return access token and safe user information
-        return res.status(200).json({
-            status: 'success',
-            message: 'Login successful.',
-            data: {
-                token: accessToken,
-                user: {
-                    user_id: user.user_id,
-                    customer_id: user.customer_id,
-                    email: user.email,
-                    role: user.role
-
+            // 5. Return successful registration
+            return res.status(201).json({
+                status: 'success',
+                message: 'Customer registered successfully.',
+                data: {
+                    customer,
+                    user: userResult.rows[0]
                 }
-            }
-        });
+            });
 
-    } catch (error) {
-         if (client && transactionStarted) {
-            try{
+        } catch (error) {
             await client.query('ROLLBACK');
-            } catch (rollbackError) {
-                console.error('Rollback failed:', rollbackError.message);
-            }
-        }
-        console.error('Login failed:', error);
 
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
-    }
-    finally {
-        if (client) {
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'An account with this email already exists.'
+                });
+            }
+
+            console.error('Registration failed:', error);
+
+            return res.status(500).json({
+                status: 'error',
+                message: 'Internal server error.'
+            });
+
+        } finally {
             client.release();
         }
     }
-}
- 
+    //.....Login Path.....
+    async function recordLoginFailure(req, user, reason) {
+        let client;
+
+        try {
+            client = await pool.connect();
+
+            await createAuditLog(client, {
+                user_id: user?.user_id ?? null,
+                actor_role: user?.role ?? null,
+                action: 'LOGIN_FAILURE',
+                entity_type: 'USER',
+                entity_id: user?.user_id ?? null,
+                result: 'FAILURE',
+                details: {
+                    reason
+                },
+                ip_address: req.ip,
+                user_agent: req.get('user-agent') || null
+            });
+
+        } catch (error) {
+            console.error('Failed to record login failure audit:', error.message);
+
+        } finally {
+            if (client) {
+                client.release();
+            }
+        }
+    }
+
+    async function login(req, res) {
+        const { email, password } = req.body;
+
+        // 1. Validate input
+        if (
+            typeof email !== 'string' ||
+            typeof password !== 'string' ||
+            !email.trim() ||
+            !password
+        ) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Email and password are required.'
+            });
+        }
+    let client;
+    let transactionStarted = false;
+        try {
+            // 2. Find user by email
+            const result = await pool.query(
+                `SELECT user_id, customer_id, email,
+                        password_hash, role, status, token_version
+                FROM users
+                WHERE email = $1`,
+                [email.trim().toLowerCase()]
+            );
+
+            const user = result.rows[0];
+
+            // 3. Verify credentials
+                if (!user) {
+                await recordLoginFailure(
+                    req,
+                    null,
+                    'INVALID_CREDENTIALS'
+                );
+
+                return res.status(401).json({
+                    status: 'error',
+                    message: 'Invalid email or password.'
+                });
+            }
+
+            const passwordMatches = await bcrypt.compare(
+                password,
+                user.password_hash
+            );
+
+            if (!passwordMatches) {
+                await recordLoginFailure(
+                    req,
+                    user,
+                    'INVALID_CREDENTIALS'
+                );
+
+                return res.status(401).json({
+                    status: 'error',
+                    message: 'Invalid email or password.'
+                });
+            }
+
+            // 4. Check account status
+            if (user.status !== 'ACTIVE') {
+            await recordLoginFailure(
+                req,
+                user,
+                'ACCOUNT_DISABLED'
+                );
+                return res.status(403).json({
+                    status: 'error',
+                    message: 'Your account is disabled.'
+                });
+            }
+            
+
+            // 5. Generate a unique device session ID
+            const sessionId = crypto.randomUUID();
+
+            // 6. Generate a secure refresh token
+            const refreshToken = crypto.randomBytes(32).toString('hex');
+
+            // 7. Hash the refresh token before database storage
+            const tokenHash = crypto
+                .createHash('sha256')
+                .update(refreshToken)
+                .digest('hex');
+
+            // 8. Create device session and refresh-token record
+            client = await pool.connect();
+
+            await client.query('BEGIN');
+            transactionStarted = true;
+
+            const sessionResult = await client.query(
+                `INSERT INTO auth_sessions
+                    (session_id, user_id, token_version, expires_at, device_info)
+                VALUES
+                    ($1, $2, $3, NOW() + INTERVAL '30 days', $4)
+                RETURNING session_id`,
+                [
+                    sessionId,
+                    user.user_id,
+                    user.token_version,
+                    req.get('user-agent') || null
+                ]
+            );
+
+            await client.query(
+                `INSERT INTO refresh_tokens
+                    (session_id, token_hash, expires_at)
+                VALUES
+                    ($1, $2, NOW() + INTERVAL '7 days')`,
+                [sessionResult.rows[0].session_id, tokenHash]
+            );
+            // Record successful authentication.
+            await createAuditLog(client, {
+                user_id: user.user_id,
+                actor_role: user.role,
+                action: 'LOGIN_SUCCESS',
+                entity_type: 'USER',
+                entity_id: user.user_id,
+                result: 'SUCCESS',
+                details: {
+                    session_id: sessionId
+                },
+                ip_address: req.ip,
+                user_agent: req.get('user-agent') || null
+            });
+        // 9. Generate short-lived access JWT
+            const accessToken = jwt.sign(
+                {
+                    userId: user.user_id,
+                    customerId: user.customer_id,
+                    role: user.role,
+                    tokenVersion: user.token_version,
+                    sessionId
+                },
+                process.env.JWT_SECRET,
+                {
+                    expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m'
+                }
+            );
+            await client.query('COMMIT'); 
+            transactionStarted = false;
+                // 10. Store refresh token in HTTP-only cookie
+            res.cookie('refreshToken', refreshToken, {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                maxAge: 7 * 24 * 60 * 60 * 1000,
+                path: '/api/auth'
+            });
+            // 11. Return access token and safe user information
+            return res.status(200).json({
+                status: 'success',
+                message: 'Login successful.',
+                data: {
+                    token: accessToken,
+                    user: {
+                        user_id: user.user_id,
+                        customer_id: user.customer_id,
+                        email: user.email,
+                        role: user.role
+
+                    }
+                }
+            });
+
+        } catch (error) {
+            if (client && transactionStarted) {
+                try{
+                await client.query('ROLLBACK');
+                } catch (rollbackError) {
+                    console.error('Rollback failed:', rollbackError.message);
+                }
+            }
+            console.error('Login failed:', error);
+
+            return res.status(500).json({
+                status: 'error',
+                message: 'Internal server error.'
+            });
+        }
+        finally {
+            if (client) {
+                client.release();
+            }
+        }
+    }
+    //.....Refresh Token Path.....
+        async function recordRefreshFailure(req, user, reason, sessionId = null) {
+        let client;
+
+        try {
+            client = await pool.connect();
+
+            await createAuditLog(client, {
+                user_id: user?.user_id ?? null,
+                actor_role: user?.role ?? null,
+                action: 'TOKEN_REFRESH_FAILURE',
+                entity_type: 'USER',
+                entity_id: user?.user_id ?? null,
+                result: 'FAILURE',
+                details: {
+                    reason,
+                    ...(sessionId && { session_id: sessionId })
+                },
+                ip_address: req.ip,
+                user_agent: req.get('user-agent') || null
+            });
+
+        } catch (error) {
+            console.error(
+                'Failed to record token refresh failure audit:',
+                error.message
+            );
+
+        } finally {
+            if (client) {
+                client.release();
+            }
+        }
+    }
 async function refresh(req, res) {
    
     const refreshToken = req.cookies?.refreshToken;
@@ -273,6 +367,11 @@ async function refresh(req, res) {
 
     // Step 1: Ensure the browser supplied a refresh token.
     if (!refreshToken) {
+         await recordRefreshFailure(
+        req,
+        null,
+        'MISSING_REFRESH_TOKEN'
+      );
         return res.status(401).json({
             status: 'error',
             message: 'Refresh token is missing. Please log in again.'
@@ -307,6 +406,7 @@ async function refresh(req, res) {
                 s.user_id,
                 s.expires_at AS session_expires_at,
                 s.revoked_at AS session_revoked_at,
+                s.token_version AS session_token_version,
 
                 u.customer_id,
                 u.email,
@@ -332,7 +432,11 @@ async function refresh(req, res) {
         if (!record) {
             await client.query('ROLLBACK');
             transactionStarted = false;
-
+                await recordRefreshFailure(
+                req,
+                null,
+                'INVALID_REFRESH_TOKEN'
+          );
             res.clearCookie('refreshToken', {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
@@ -351,7 +455,9 @@ async function refresh(req, res) {
             new Date(record.session_expires_at) > new Date();
 
         const userIsActive = record.status === 'ACTIVE';
-        
+        const tokenVersionIsValid =
+    Number(record.session_token_version) ===
+    Number(record.token_version);
 
   
         // Step 5: Detect reuse BEFORE validating session status.
@@ -374,6 +480,18 @@ async function refresh(req, res) {
                      WHERE session_id = $1`,
                     [record.session_id]
                 );
+                await createAuditLog(client, {
+                    user_id: record.user_id,
+                    actor_role: 'CUSTOMER',
+                    action: 'TOKEN_REFRESH_FAILURE',
+                    entity_type: 'USER',
+                    entity_id: record.user_id,
+                    result: 'FAILURE',
+                    details: {
+                        reason: 'REFRESH_TOKEN_REUSE_DETECTED',
+                        session_id: record.session_id
+                    }
+                });
 
                 await client.query('COMMIT');
                 transactionStarted = false;
@@ -408,18 +526,44 @@ async function refresh(req, res) {
         }
 
         // Step 6: Check the user and device session.
-        if (!sessionIsActive || !userIsActive) {
+        if (!sessionIsActive || !userIsActive || !tokenVersionIsValid) {
 
+             // Step 6.1: Roll back the refresh-token transaction.
             await client.query('ROLLBACK');
             transactionStarted = false;
+             
+             // Step 6.2: Record the failure in a separate transaction.
+                await client.query('BEGIN');
+                transactionStarted = true;
 
+                 await createAuditLog(client, {
+                    user_id: record.user_id,
+                    actor_role: record.role,
+                    action: 'TOKEN_REFRESH_FAILURE',
+                    entity_type: 'USER',
+                    entity_id: record.user_id,
+                    result: 'FAILURE',
+                    details: {
+                        reason: !sessionIsActive
+                            ? 'INVALID_SESSION'
+                            : !userIsActive
+                                ? 'USER_DISABLED'
+                                : 'INVALID_TOKEN_VERSION',
+                        session_id: record.session_id
+                    }
+                });
+
+                await client.query('COMMIT');
+                transactionStarted = false;
+
+                // Step 6.3: Clear the refresh cookie.
             res.clearCookie('refreshToken', {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
                 sameSite: 'lax',
                 path: '/api/auth'
             });
-
+             // Step 6.4: Reject the refresh request.
             return res.status(401).json({
                 status: 'error',
                 message: 'Your session is invalid. Please log in again.'
@@ -428,23 +572,41 @@ async function refresh(req, res) {
 
         // Step 7: Reject an expired refresh token.
         if (new Date(record.refresh_expires_at) <= new Date()) {
+            // Step 7.1: Revoke the expired refresh token.
             await client.query(
                 `UPDATE refresh_tokens
                  SET revoked_at = NOW()
                  WHERE refresh_token_id = $1`,
                 [record.refresh_token_id]
             );
+                   
+            // Step 7.2: Record the security event.
+            await createAuditLog(client, {
+                user_id: record.user_id,
+                actor_role: record.role,
+                action: 'TOKEN_REFRESH_FAILURE',
+                entity_type: 'USER',
+                entity_id: record.user_id,
+                result: 'FAILURE',
+                details: {
+                    reason: 'EXPIRED_REFRESH_TOKEN',
+                    session_id: record.session_id,
+                    refresh_token_id: record.refresh_token_id
+                }
+            });
 
+            // Step 7.3: Commit the database changes.
             await client.query('COMMIT');
             transactionStarted = false;
-
+            
+            // Step 7.4: Clear the refresh cookie.
             res.clearCookie('refreshToken', {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
                 sameSite: 'lax',
                 path: '/api/auth'
             });
-
+            // Step 7.5: Reject the request.
             return res.status(401).json({
                 status: 'error',
                 message: 'Refresh token has expired. Please log in again.'
@@ -611,12 +773,25 @@ async function logout(req, res) {
                AND revoked_at IS NULL`,
             [req.user.sessionId]
         );
-
-        // Step 5: Commit both database changes.
+         // Step 5: Record successful logout.
+            await createAuditLog(client, {
+                user_id: req.user.userId,
+                actor_role: req.user.role,
+                action: 'LOGOUT_SUCCESS',
+                entity_type: 'USER',
+                entity_id: req.user.userId,
+                result: 'SUCCESS',
+                details: {
+                    session_id: req.user.sessionId
+                },
+                ip_address: req.ip,
+                user_agent: req.get('user-agent') || null
+            });
+            // Step 6: Commit both database changes.
         await client.query('COMMIT');
         transactionStarted = false;
 
-        // Step 6: Clear the refresh-token cookie in the browser.
+        // Step 7: Clear the refresh-token cookie in the browser.
         res.clearCookie('refreshToken', {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
@@ -624,7 +799,7 @@ async function logout(req, res) {
             path: '/api/auth'
         });
 
-       // Step 7: Return success.
+       // Step 8: Return success.
         return res.status(200).json({
             status: 'success',
             message: 'Logged out successfully.'
