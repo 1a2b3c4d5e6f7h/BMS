@@ -57,12 +57,17 @@ async function authenticateToken(req, res, next) {
         }
          const user = result.rows[0];
          // Step 5: Check global token revocation.
-        if (decoded.tokenVersion !== user.token_version) {
-    return res.status(401).json({
-        status: 'error',
-        message: 'Token has been revoked. Please log in again.'
-    });
-}
+                if (
+            !Number.isSafeInteger(decoded.tokenVersion) ||
+            !/^\d+$/.test(String(user.token_version)) ||
+            decoded.tokenVersion !== Number(user.token_version)
+        ) 
+        {
+            return res.status(401).json({
+                status: 'error',
+                message: 'Token has been revoked. Please log in again.'
+            });
+        }
 
 
         // Step 6: Reject disabled accounts.
@@ -80,9 +85,10 @@ async function authenticateToken(req, res, next) {
              FROM auth_sessions
              WHERE session_id = $1
                AND user_id = $2
+               AND token_version = $3
                AND revoked_at IS NULL
                AND expires_at > NOW()`,
-            [decoded.sessionId, user.user_id]
+            [decoded.sessionId, user.user_id, user.token_version]
         );
 
         if (sessionResult.rows.length === 0) {

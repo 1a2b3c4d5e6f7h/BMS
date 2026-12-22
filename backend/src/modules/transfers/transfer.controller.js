@@ -49,21 +49,32 @@ async function createTransfer(req, res) {
         const amountText =
             typeof amount === 'string'
                 ? amount.trim()
-                : typeof amount === 'number' && Number.isFinite(amount)
-                    ? String(amount)
                     : '';
+         const amountPattern = /^(0|[1-9]\d{0,15})(\.\d{1,2})?$/;
 
-        if (
-            !/^\d+(\.\d{1,2})?$/.test(amountText) ||
-            !Number.isFinite(Number(amountText)) ||
-            Number(amountText) <= 0
-        ) {
-            return res.status(400).json({
+        if (!amountPattern.test(amountText) )       
+             return res.status(400).json({
                 status: 'error',
-                message: 'Transfer amount must be a valid positive number with at most two decimal places.'
+                message: 'Transfer amount must be a positive decimal amount with at most 16 integer digits and 2 decimal places.'
             });
-        }
-        const normalizedAmount = Number(amountText).toFixed(2);
+        
+    
+        //
+        const [integerPart, fractionalPart = ''] = amountText.split('.');
+
+            const isPositive =
+                integerPart !== '0' ||
+                /[1-9]/.test(fractionalPart);
+
+            if (!isPositive) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Transfer amount must be greater than zero.'
+                });
+            }
+        // Normalize the amount to exactly two decimal places.
+      const normalizedAmount =
+    `${integerPart}.${fractionalPart.padEnd(2, '0')}`;
         // 4. Get a database connection.
         client = await pool.connect();
 
@@ -194,7 +205,7 @@ async function createTransfer(req, res) {
             const sameRequest =
                 String(existingTransfer.source_account_id) === String(source_account_id) &&
                 String(existingTransfer.destination_account_id) === String(destinationAccount.account_id) &&
-                 Number(existingTransfer.amount).toFixed(2) === Number(normalizedAmount).toFixed(2);
+                 String(existingTransfer.amount) === normalizedAmount
 
             if (!sameRequest) {
                 return res.status(409).json({
@@ -220,7 +231,7 @@ async function createTransfer(req, res) {
              WHERE account_id = $2
                AND balance >= $1
              RETURNING *`,
-            [amountText, source_account_id]
+            [normalizedAmount, source_account_id]
         );
 
         if (balanceResult.rows.length === 0) {
@@ -240,7 +251,7 @@ async function createTransfer(req, res) {
              SET balance = balance + $1
              WHERE account_id = $2
              RETURNING *`,
-            [amountText, destinationAccount.account_id]
+            [normalizedAmount, destinationAccount.account_id]
         );
 
         // 16. Record outgoing transaction.
@@ -249,7 +260,7 @@ async function createTransfer(req, res) {
                 (account_id, transfer_id, transaction_type, amount, status)
              VALUES ($1, $2, 'TRANSFER_OUT', $3, 'COMPLETED')
              RETURNING *`,
-            [source_account_id, transferId, amountText]
+            [source_account_id, transferId, normalizedAmount]
         );
 
         // 17. Record incoming transaction.
@@ -261,7 +272,7 @@ async function createTransfer(req, res) {
             [
                 destinationAccount.account_id,
                 transferId,
-                amountText
+                normalizedAmount
             ]
         );
 
@@ -319,7 +330,8 @@ async function createTransfer(req, res) {
         // 20. Return successful response.
         return res.status(201).json(responsePayload);
 
-    } catch (error) {
+}
+catch (error) {
 
         // Roll back if an error occurs before COMMIT.
         if (client && transactionStarted) {
