@@ -1,5 +1,5 @@
 const pool = require('../../config/db');
-async function getAllCustomers(req, res) {
+async function getAllCustomers(req, res, next) {
     try {
         const result = await pool.query('SELECT * FROM customers ORDER BY customer_id');
         res.status(200).json({
@@ -8,16 +8,13 @@ async function getAllCustomers(req, res) {
             data: result.rows
         });
     } catch (error) {
-        console.error('Error fetching customers:', error.message);
-        res.status(500).json({
-            status: 'error',
-            message: 'An error occurred while fetching customers.'
-        });
+         next(error);
     }
 }
 // ...........Get a specific customer by ID.......!!!!
-async function getCustomerById(req, res) {
+async function getCustomerById(req, res, next) {
     try {
+        
         const { id } = req.params;
 
         const result = await pool.query(
@@ -38,18 +35,14 @@ async function getCustomerById(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to retrieve customer:', error.message);
-
-        res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
         // ....CREATE A NEW CUSTOMER.....!!!
 
-async function createCustomer(req, res) {
+async function createCustomer(req, res, next) {
     try {
+        
         const { full_name, phone, email } = req.body;
 
         //.... Validate required information..........
@@ -75,29 +68,39 @@ async function createCustomer(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to create customer:', error.message);
 
         // ......Handle duplicate email........
-        if (error.code === '23505') {
+        if (error.code === '23505' &&
+        error.constraint === 'customers_email_key'
+        ) {
             return res.status(409).json({
                 status: 'error',
                 message: 'Email already exists.'
             });
         }
-
-        res.status(500).json({
+        // Handle duplicate phone.
+    if (
+        error.code === '23505' &&
+        error.constraint === 'customers_phone_key'
+    ) {
+        return res.status(409).json({
             status: 'error',
-            message: 'Internal server error.'
+            message: 'Phone number already exists.'
         });
     }
+ // Forward unexpected errors.
+       next(error);
+ }
 }
 // ......update a customer by ID........!!!
 
 
-async function updateCustomer(req, res) {
+async function updateCustomer(req, res, next) {
     let client;
+    let transactionStarted = false;
 
     try {
+        
         client = await pool.connect();
         const { id } = req.params;
         const { full_name, phone, email } = req.body;
@@ -141,6 +144,7 @@ async function updateCustomer(req, res) {
             : email.trim().toLowerCase();
 
         await client.query('BEGIN');
+        transactionStarted = true;
 
         // Check whether the customer exists.
         const customer = await client.query(
@@ -187,6 +191,7 @@ async function updateCustomer(req, res) {
         }
 
         await client.query('COMMIT');
+     transactionStarted = false;
 
         return res.status(200).json({
             status: 'success',
@@ -195,30 +200,48 @@ async function updateCustomer(req, res) {
         });
 
     } catch (error) {
-        await client.query('ROLLBACK');
-
-        console.error('Failed to update customer:', error.message);
-
-        if (error.code === '23505') {
+        // Roll back only if a transaction is active.
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Transaction rollback failed:', rollbackError);
+            }
+        }
+       // Handle duplicate email.
+        if (error.code === '23505' && (
+             error.constraint === 'customers_email_key' ||
+             error.constraint === 'users_email_key')
+         ) {
             return res.status(409).json({
                 status: 'error',
                 message: 'Email already exists.'
             });
         }
+        // Handle duplicate phone.
+        if (
+            error.code === '23505' &&
+            error.constraint === 'customers_phone_key'
+        ) {
+            return res.status(409).json({
+                status: 'error',
+                message: 'Phone number already exists.'
+            });
+        }
 
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+       // Forward unexpected errors.
+        next(error);
 
     } finally {
+        if(client) {
         client.release();
+        }
     }
 }
 
 //....Delete a customer by ID........!!!
 
-async function deleteCustomer(req, res) {
+async function deleteCustomer(req, res, next) {
     try {
         const { id } = req.params;
        
@@ -245,7 +268,7 @@ async function deleteCustomer(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to delete customer:', error.message);
+        
 
         // PostgreSQL foreign-key violation.
         if (error.code === '23503') {
@@ -255,17 +278,16 @@ async function deleteCustomer(req, res) {
             });
         }
 
-        res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+       // Forward unexpected errors.
+        next(error);
     }
 }
 //......customer-account relationship endpoint api.....
-async function getCustomerAccounts(req, res) {
+async function getCustomerAccounts(req, res, next) {
     const { id } = req.params;
 
     try {
+        
         // Check whether the customer exists.
         const customerResult = await pool.query(
             'SELECT customer_id FROM customers WHERE customer_id = $1',
@@ -295,12 +317,7 @@ async function getCustomerAccounts(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to retrieve customer accounts:', error.message);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 

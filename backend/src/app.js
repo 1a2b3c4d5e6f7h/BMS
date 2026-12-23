@@ -7,6 +7,7 @@ const transferRoutes = require('./modules/transfers/transfer.routes');
 const authRoutes = require('./modules/auth/auth.routes');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+const errorHandler = require('./modules/auth/error.middleware');
 
 
 const app = express();
@@ -49,5 +50,5 @@ app.get('/api/health/db', async (req, res) => {
         });
     }
 });
-
+app.use(errorHandler);
 module.exports = app;
