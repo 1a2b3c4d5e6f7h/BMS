@@ -1,5 +1,6 @@
 
 async function createAuditLog(client, event) {
+  
     const {
         user_id = null,
         actor_role = null,

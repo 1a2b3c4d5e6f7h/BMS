@@ -21,8 +21,10 @@ async function authenticateToken(req, res, next) {
 
     // Step 1: Verify JWT signature and expiration.
     try {
+        
         decoded = jwt.verify(token, process.env.JWT_SECRET);
     } catch (error) {
+        
         return res.status(401).json({
             status: 'error',
             message: 'Invalid or expired token.'
@@ -40,6 +42,7 @@ async function authenticateToken(req, res, next) {
     }
 
     try {
+        
         // Step 3: Retrieve the user's current database information.
         const result = await pool.query(
             `SELECT user_id, customer_id, role, status, token_version
@@ -110,12 +113,7 @@ async function authenticateToken(req, res, next) {
         next();
 
     } catch (error) {
-        console.error('Authentication database check failed:', error.message);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 
@@ -149,6 +147,7 @@ async function authorizeAccountOwner(req, res, next) {
 
 
     try {
+        
         const result = await pool.query(
             `SELECT account_id
              FROM bank_accounts
@@ -167,12 +166,7 @@ async function authorizeAccountOwner(req, res, next) {
         next();
 
     } catch (error) {
-        console.error('Account ownership verification failed:', error);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 // Middleware to authorize based on user roles
@@ -248,6 +242,7 @@ async function authorizeAccountReadAccess(req, res, next) {
     }
 
     try {
+        
         // 4. Verify customer ownership.
         const result = await pool.query(
             `SELECT account_id
@@ -267,12 +262,7 @@ async function authorizeAccountReadAccess(req, res, next) {
         return next();
 
     } catch (error) {
-        console.error('Account read-access verification failed:', error);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 

@@ -5,19 +5,22 @@
     const jwt = require('jsonwebtoken');
     const crypto = require('crypto');
     // Middleware to authenticate JWT token and attach user info to request
-    async function register(req, res) {
+ async function register(req, res, next) {
+        let client;
+        let transactionStarted = false;
         const { full_name, phone, email, password } = req.body;
 
         // 1. Validate required fields
-        if (!full_name || !email || !password) {
+        if (!full_name || !email ||!phone || !password) {
             return res.status(400).json({
                 status: 'error',
-                message: 'Full name, email and password are required.'
+                message: 'Full name, email, phone and password are required.'
             });
         }
 
         const name = full_name.trim();
         const normalizedEmail = email.trim().toLowerCase();
+        const normalizedPhone = phone.trim();
 
         if (!name || name.length > 150) {
             return res.status(400).json({
@@ -25,7 +28,12 @@
                 message: 'Full name must contain 1 to 150 characters.'
             });
         }
-
+        if (typeof phone !== 'string' || !phone.trim()) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'A valid phone number is required.'
+            });
+        }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
             normalizedEmail.length > 254) {
             return res.status(400).json({
@@ -40,54 +48,65 @@
                 message: 'Password must contain at least 8 characters.'
             });
         }
-
+  try {
         // 2. Hash password before database operations
         const passwordHash = await bcrypt.hash(password, 12);
+         
+         // 3. Get database connection.
+        client = await pool.connect();
 
-        const client = await pool.connect();
+       // 4. Start transaction.
+        await client.query('BEGIN');
+        transactionStarted = true;
 
-        try {
-            await client.query('BEGIN');
+        // 5. Create customer record
+        const customerResult = await client.query(
+            `INSERT INTO customers (full_name, phone, email)
+            VALUES ($1, $2, $3)
+            RETURNING customer_id, full_name, phone, email`,
+            [name, normalizedPhone || null, normalizedEmail]
+        );
 
-            // 3. Create customer record
-            const customerResult = await client.query(
-                `INSERT INTO customers (full_name, phone, email)
-                VALUES ($1, $2, $3)
-                RETURNING customer_id, full_name, phone, email`,
-                [name, phone?.trim() || null, normalizedEmail]
-            );
+        const customer = customerResult.rows[0];
 
-            const customer = customerResult.rows[0];
-
-            // 4. Create login account
-            const userResult = await client.query(
-                `INSERT INTO users
-                    (customer_id, email, password_hash, role)
-                VALUES ($1, $2, $3, $4)
-                RETURNING user_id, customer_id, email, role, status`,
-                [
-                    customer.customer_id,
-                    normalizedEmail,
-                    passwordHash,
-                    'CUSTOMER'
-                ]
-            );
-
+        // 6. Create login account
+        const userResult = await client.query(
+            `INSERT INTO users
+                (customer_id, email, password_hash, role)
+            VALUES ($1, $2, $3, $4)
+            RETURNING user_id, customer_id, email, role, status`,
+            [
+                customer.customer_id,
+                normalizedEmail,
+                passwordHash,
+                'CUSTOMER'
+            ]
+        );
+        // 7. Commit transaction.
             await client.query('COMMIT');
-
-            // 5. Return successful registration
-            return res.status(201).json({
-                status: 'success',
-                message: 'Customer registered successfully.',
-                data: {
-                    customer,
-                    user: userResult.rows[0]
-                }
-            });
+            transactionStarted = false;
+        // 8. Return successful registration
+        return res.status(201).json({
+            status: 'success',
+            message: 'Customer registered successfully.',
+            data: {
+                customer,
+                user: userResult.rows[0]
+            }
+        });
 
         } catch (error) {
-            await client.query('ROLLBACK');
-
+            // Roll back only if a transaction started.
+            if (client && transactionStarted) {
+                try {
+                    await client.query('ROLLBACK');
+                }
+                catch (rollbackError) {
+                    console.error('Rollback failed:', rollbackError.message);
+                }
+            }
+            
+            // Handle duplicate email.
             if (error.code === '23505') {
                 return res.status(409).json({
                     status: 'error',
@@ -95,22 +114,20 @@
                 });
             }
 
-            console.error('Registration failed:', error);
-
-            return res.status(500).json({
-                status: 'error',
-                message: 'Internal server error.'
-            });
+            next(error); 
 
         } finally {
-            client.release();
+            if (client) {
+                client.release();
+            }
         }
     }
     //.....Login Path.....
-    async function recordLoginFailure(req, user, reason) {
+ async function recordLoginFailure(req, user, reason) {
         let client;
 
         try {
+
             client = await pool.connect();
 
             await createAuditLog(client, {
@@ -137,7 +154,7 @@
         }
     }
 
-    async function login(req, res) {
+async function login(req, res, next) {
         const { email, password } = req.body;
 
         // 1. Validate input
@@ -313,12 +330,7 @@
                     console.error('Rollback failed:', rollbackError.message);
                 }
             }
-            console.error('Login failed:', error);
-
-            return res.status(500).json({
-                status: 'error',
-                message: 'Internal server error.'
-            });
+            next(error);
         }
         finally {
             if (client) {
@@ -327,7 +339,7 @@
         }
     }
     //.....Refresh Token Path.....
-        async function recordRefreshFailure(req, user, reason, sessionId = null) {
+async function recordRefreshFailure(req, user, reason, sessionId = null) {
         let client;
 
         try {
@@ -360,7 +372,7 @@
             }
         }
     }
-async function refresh(req, res) {
+async function refresh(req, res, next) {
    
     const refreshToken = req.cookies?.refreshToken;
     
@@ -641,6 +653,7 @@ async function refresh(req, res) {
 
         const newRefreshTokenId =
             newTokenResult.rows[0].refresh_token_id;
+            
 
         // Step 10: Revoke the old token and link it to its replacement.
         await client.query(
@@ -676,7 +689,7 @@ async function refresh(req, res) {
                 expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m'
             }
         );
-
+      
         // Step 13: Commit the token rotation.
         await client.query('COMMIT');
         transactionStarted = false;
@@ -719,12 +732,7 @@ async function refresh(req, res) {
             }
         }
 
-        console.error('Token refresh failed:', error);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
 
     } finally {
         if (client) {
@@ -734,7 +742,7 @@ async function refresh(req, res) {
 }
 
 // Logout function to invalidate all existing sessions by incrementing the token version
-async function logout(req, res) {
+async function logout(req, res, next) {
      let client;
     let transactionStarted = false;
     try {
@@ -773,6 +781,7 @@ async function logout(req, res) {
                AND revoked_at IS NULL`,
             [req.user.sessionId]
         );
+        
          // Step 5: Record successful logout.
             await createAuditLog(client, {
                 user_id: req.user.userId,
@@ -813,12 +822,7 @@ async function logout(req, res) {
                 console.error('Logout rollback failed:', rollbackError);
             }
         }
-        console.error('Logout failed:', error.message);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
     finally {
         if (client) {
@@ -828,24 +832,29 @@ async function logout(req, res) {
 }
 // Global logout function to invalidate all sessions for the user by incrementing the token version
 async function logoutAll(req, res) {
-    const client = await pool.connect();
+    let client;
     let transactionStarted = false;
 
     try {
+
+         // Step 1: Obtain a database connection.
+        client = await pool.connect();
+
+        // Step 2: Start a transaction.
         await client.query('BEGIN');
         transactionStarted = true;
 
         const userId = req.user.userId;
 
-        // This invalidates all previously issued access tokens.
+        // step 3: Invalidates all previously issued access tokens.
         await client.query(
             `UPDATE users
              SET token_version = token_version + 1
              WHERE user_id = $1`,
             [userId]
         );
-
-        //  Revoke all refresh tokens belonging to this user's sessions.
+       
+        //  step 4: Revoke all refresh tokens belonging to this user's sessions.
         await client.query(
             `UPDATE refresh_tokens rt
              SET revoked_at = NOW()
@@ -856,7 +865,7 @@ async function logoutAll(req, res) {
             [userId]
         );
 
-        //  Revoke all active sessions belonging to this user.
+        //  step 5: Revoke all active sessions belonging to this user.
         await client.query(
             `UPDATE auth_sessions
              SET revoked_at = NOW()
@@ -864,37 +873,38 @@ async function logoutAll(req, res) {
                AND revoked_at IS NULL`,
             [userId]
         );
-
+        // Step 6: Commit all database changes.
         await client.query('COMMIT');
         transactionStarted = false;
 
-        //  Remove the refresh-token cookie from this browser.
+        // Step 7: Clear the refresh-token cookie.
         res.clearCookie('refreshToken', {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
             sameSite: 'lax',
             path: '/api/auth'
         });
-
+        // Step 8: Return success.
         return res.status(200).json({
             status: 'success',
             message: 'Logged out successfully from all devices.'
         });
 
     } catch (error) {
-        if (transactionStarted) {
-            await client.query('ROLLBACK');
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Logout-all rollback failed:', rollbackError);
+            }
         }
 
-        console.error('Global logout error:', error);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Unable to log out from all devices.'
-        });
+       next(error);
 
     } finally {
-        client.release();
+        if (client) {
+            client.release();
+        }
     }
 }
 
