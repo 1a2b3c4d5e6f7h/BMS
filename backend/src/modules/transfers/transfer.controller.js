@@ -2,7 +2,7 @@
 const pool = require('../../config/db');
 const { createAuditLog } = require('../audit/audit.service');
 
-async function createTransfer(req, res) {
+async function createTransfer(req, res, next) {
     let client;
     let transactionStarted = false;
 
@@ -25,7 +25,10 @@ async function createTransfer(req, res) {
             }
 
         // 1. Validate source account ID.
-        if (!/^[1-9]\d*$/.test(String(source_account_id ?? ''))) {
+        if ( source_account_id === undefined ||
+             source_account_id === null ||
+            !/^[1-9]\d*$/.test(String(source_account_id ?? ''))
+        ) {
             return res.status(400).json({
                 status: 'error',
                 message: 'Invalid source account ID.'
@@ -339,16 +342,11 @@ catch (error) {
                 await client.query('ROLLBACK');
             } catch (rollbackError) {
                 console.error(
-                    'Rollback failed:',
+                    'Transfer rollback failed:',
                     rollbackError.message
                 );
             }
         }
-
-        console.error(
-            'Failed to process transfer:',
-            error.message
-        );
 
         if (error.code === '22003') {
             return res.status(400).json({
@@ -357,10 +355,8 @@ catch (error) {
             });
         }
 
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        // Forward unexpected errors.
+    next(error);
 
     } finally {
 
