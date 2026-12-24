@@ -3,216 +3,210 @@ const pool = require('../../config/db');
  const { createAuditLog } = require('../audit/audit.service');
 //........Create a new bank account........!!!!
 
-async function createAccount(req, res) {
-    try {
-       const {
-    account_number,
-    account_type
-} = req.body;
+async function createAccount(req, res, next) {
+        try {
+            
+        const {
+        account_number,
+        account_type
+    } = req.body;
 
-let customer_id;
+    let customer_id;
 
-if (req.user.role === 'CUSTOMER') {
-    customer_id = req.user.customerId;
-} else {
-    customer_id = req.body.customer_id;
-}
-
-        // Validate required fields.
-        if (!account_number || !customer_id || !account_type) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Account number, customer ID, and account type are required.'
-            });
-        }
-
-        // Validate account type.
-        if (!['SAVINGS', 'CURRENT'].includes(account_type)) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Account type must be SAVINGS or CURRENT.'
-            });
-        }
-
-        // Check whether the customer exists.
-        const customer = await pool.query(
-            'SELECT customer_id FROM customers WHERE customer_id = $1',
-            [customer_id]
-        );
-
-        if (customer.rows.length === 0) {
-            return res.status(404).json({
-                status: 'error',
-                message: 'Customer not found.'
-            });
-        }
-
-        // Create the bank account.
-        const result = await pool.query(
-            `INSERT INTO bank_accounts
-                (account_number, customer_id, account_type)
-             VALUES ($1, $2, $3)
-             RETURNING *`,
-            [account_number, customer_id, account_type]
-        );
-
-        res.status(201).json({
-            status: 'success',
-            message: 'Bank account created successfully.',
-            data: result.rows[0]
-        });
-
-    } catch (error) {
-        console.error('Failed to create account:', error.message);
-
-        if (error.code === '23505') {
-            return res.status(409).json({
-                status: 'error',
-                message: 'Account number already exists.'
-            });
-        }
-
-        if (error.code === '23503') {
-            return res.status(409).json({
-                status: 'error',
-                message: 'Customer reference is invalid.'
-            });
-        }
-
-        res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+    if (req.user.role === 'CUSTOMER') {
+        customer_id = req.user.customerId;
+    } else {
+        customer_id = req.body.customer_id;
     }
+
+            // Validate required fields.
+            if (!account_number || !customer_id || !account_type) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Account number, customer ID, and account type are required.'
+                });
+            }
+
+            // Validate account type.
+            if (!['SAVINGS', 'CURRENT'].includes(account_type)) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Account type must be SAVINGS or CURRENT.'
+                });
+            }
+
+            // Check whether the customer exists.
+            const customer = await pool.query(
+                'SELECT customer_id FROM customers WHERE customer_id = $1',
+                [customer_id]
+            );
+
+            if (customer.rows.length === 0) {
+                return res.status(404).json({
+                    status: 'error',
+                    message: 'Customer not found.'
+                });
+            }
+
+            // Create the bank account.
+            const result = await pool.query(
+                `INSERT INTO bank_accounts
+                    (account_number, customer_id, account_type)
+                VALUES ($1, $2, $3)
+                RETURNING *`,
+                [account_number, customer_id, account_type]
+            );
+
+            res.status(201).json({
+                status: 'success',
+                message: 'Bank account created successfully.',
+                data: result.rows[0]
+            });
+
+        } catch (error) {
+            
+            // Handle duplicate account number.
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'Account number already exists.'
+                });
+            }
+            // Handle invalid customer reference.
+            if (error.code === '23503') {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'Customer reference is invalid.'
+                });
+            }
+
+            // Forward unexpected errors.
+            next(error);
+        }
 }
 //........getAllAccounts........!!!!
-async function getAllAccounts(req, res) {
+async function getAllAccounts(req, res, next) {
     try {
         const { status, account_type, customer_id, account_number } = req.query;
 
-const validStatuses = ['ACTIVE', 'FROZEN', 'CLOSED'];
-const order = (req.query.order || 'ASC').toUpperCase();
-const validAccountTypes = ['SAVINGS', 'CURRENT'];
-const page = Number(req.query.page ?? 1);
-const limit = Number(req.query.limit ?? 10);
-const allowedSortColumns = [
-    'account_id',
-    'account_number',
-    'balance',
-    'created_at'
-];
+        const validStatuses = ['ACTIVE', 'FROZEN', 'CLOSED'];
+        const order = (req.query.order || 'ASC').toUpperCase();
+        const validAccountTypes = ['SAVINGS', 'CURRENT'];
+        const page = Number(req.query.page ?? 1);
+        const limit = Number(req.query.limit ?? 10);
+        const allowedSortColumns = [
+            'account_id',
+            'account_number',
+            'balance',
+            'created_at'
+        ];
 
-const sortBy = req.query.sort_by || 'account_id';
-if (!allowedSortColumns.includes(sortBy)) {
-    return res.status(400).json({
-        status: 'error',
-        message: 'Invalid sorting column.'
-    });
-}
-if (!['ASC', 'DESC'].includes(order)) {
-    return res.status(400).json({
-        status: 'error',
-        message: 'Invalid sorting direction.'
-    });
-}
+        const sortBy = req.query.sort_by || 'account_id';
+        if (!allowedSortColumns.includes(sortBy)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid sorting column.'
+            });
+        }
+        if (!['ASC', 'DESC'].includes(order)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid sorting direction.'
+            });
+        }
 
-if (
-    !Number.isInteger(page) ||
-    !Number.isInteger(limit) ||
-    page < 1 ||
-    limit < 1 ||
-    limit > 100
-) {
-    return res.status(400).json({
-        status: 'error',
-        message: 'Page must be a positive integer and limit must be between 1 and 100.'
-    });
-}
+        if (
+            !Number.isInteger(page) ||
+            !Number.isInteger(limit) ||
+            page < 1 ||
+            limit < 1 ||
+            limit > 100
+        ) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Page must be a positive integer and limit must be between 1 and 100.'
+            });
+        }
 
-const offset = (page - 1) * limit;
+        const offset = (page - 1) * limit;
 
-if (status && !validStatuses.includes(status)) {
-    return res.status(400).json({
-        status: 'error',
-        message: 'Invalid account status.'
-    });
-}
+        if (status && !validStatuses.includes(status)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid account status.'
+            });
+        }
 
-if (account_type && !validAccountTypes.includes(account_type)) {
-    return res.status(400).json({
-        status: 'error',
-        message: 'Invalid account type.'
-    });
-}
+        if (account_type && !validAccountTypes.includes(account_type)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid account type.'
+            });
+        }
 
-if (customer_id && !/^[1-9]\d*$/.test(customer_id)) {
-    return res.status(400).json({
-        status: 'error',
-        message: 'Invalid customer ID.'
-    });
-}
-       
-const result = await pool.query(
-    `SELECT *
-     FROM bank_accounts
-     WHERE ($1::VARCHAR IS NULL OR status = $1)
-       AND ($2::VARCHAR IS NULL OR account_type = $2)
-       AND ($3::BIGINT IS NULL OR customer_id = $3)
-       AND ($4::VARCHAR IS NULL OR account_number LIKE $4)
-     ORDER BY ${sortBy} ${order}
-     LIMIT $5 OFFSET $6`,
-    [
-        status || null,
-        account_type || null,
-        customer_id || null,
-        account_number ? `%${account_number}%` : null,
-        limit,
-        offset
-    ]
-);
+        if (customer_id && !/^[1-9]\d*$/.test(customer_id)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid customer ID.'
+            });
+        }
+            
+        const result = await pool.query(
+            `SELECT *
+            FROM bank_accounts
+            WHERE ($1::VARCHAR IS NULL OR status = $1)
+            AND ($2::VARCHAR IS NULL OR account_type = $2)
+            AND ($3::BIGINT IS NULL OR customer_id = $3)
+            AND ($4::VARCHAR IS NULL OR account_number LIKE $4)
+            ORDER BY ${sortBy} ${order}
+            LIMIT $5 OFFSET $6`,
+            [
+                status || null,
+                account_type || null,
+                customer_id || null,
+                account_number ? `%${account_number}%` : null,
+                limit,
+                offset
+            ]
+        );
 
-//..........
-const countResult = await pool.query(
-    `SELECT COUNT(*)
-     FROM bank_accounts
-     WHERE ($1::VARCHAR IS NULL OR status = $1)
-       AND ($2::VARCHAR IS NULL OR account_type = $2)
-       AND ($3::BIGINT IS NULL OR customer_id = $3)
-       AND ($4::VARCHAR IS NULL OR account_number LIKE $4)`,
-    [
-        status || null,
-        account_type || null,
-        customer_id || null,
-        account_number ? `%${account_number}%` : null
-    ]
-);
-const totalRecords = Number(countResult.rows[0].count);
-const totalPages = Math.ceil(totalRecords / limit);
-//......
+        //..........
+        const countResult = await pool.query(
+            `SELECT COUNT(*)
+            FROM bank_accounts
+            WHERE ($1::VARCHAR IS NULL OR status = $1)
+            AND ($2::VARCHAR IS NULL OR account_type = $2)
+            AND ($3::BIGINT IS NULL OR customer_id = $3)
+            AND ($4::VARCHAR IS NULL OR account_number LIKE $4)`,
+            [
+                status || null,
+                account_type || null,
+                customer_id || null,
+                account_number ? `%${account_number}%` : null
+            ]
+        );
+        const totalRecords = Number(countResult.rows[0].count);
+        const totalPages = Math.ceil(totalRecords / limit);
+        //......
 
-return res.status(200).json({
-    status: 'success',
-    pagination: {
-        currentPage: page,
-        limit: limit,
-        totalRecords: totalRecords,
-        totalPages: totalPages
-    },
-    count: result.rows.length,
-    data: result.rows
-});
-
-    } catch (error) {
-        console.error('Failed to retrieve accounts:', error.message);
-
-        res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
+        return res.status(200).json({
+            status: 'success',
+            pagination: {
+                currentPage: page,
+                limit: limit,
+                totalRecords: totalRecords,
+                totalPages: totalPages
+            },
+            count: result.rows.length,
+            data: result.rows
         });
-    }
+
+            } catch (error) {
+                next(error);
+            }
 }
 //........getAccountById........!!!!
-async function getAccountById(req, res) {
+async function getAccountById(req, res, next) {
     
     try {
         const { id } = req.params;
@@ -235,16 +229,11 @@ async function getAccountById(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to retrieve account:', error.message);
-
-        res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 //.....updateAccount status........!!!!
-async function updateAccountStatus(req, res) {
+async function updateAccountStatus(req, res, next) {
     try {
         const { id } = req.params;
         const { status } = req.body;
@@ -274,177 +263,167 @@ async function updateAccountStatus(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to update account status:', error.message);
-
-        res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 //........Deposit into an account........!!!!
 
-async function deposit(req, res) {
+async function deposit(req, res, next) {
    
-    let client;
-    let transactionStarted = false;
+        let client;
+        let transactionStarted = false;
 
-    try {
-        const { id } = req.params;
-        const { amount } = req.body ?? {};
+        try {
+            const { id } = req.params;
+            const { amount } = req.body ?? {};
 
-        // 1. Validate account ID.
-        if (!/^[1-9]\d*$/.test(id)) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Invalid account ID.'
-            });
-        }
+            // 1. Validate account ID.
+            if (!/^[1-9]\d*$/.test(id)) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Invalid account ID.'
+                });
+            }
 
-        // 2. Validate deposit amount.
-        const amountText =
-            typeof amount === 'string'
-                ? amount.trim()
-                : typeof amount === 'number' && Number.isFinite(amount)
-                    ? String(amount)
-                    : '';
+            // 2. Validate deposit amount.
+            const amountText =
+                typeof amount === 'string'
+                    ? amount.trim()
+                    : typeof amount === 'number' && Number.isFinite(amount)
+                        ? String(amount)
+                        : '';
 
-        if (
-            !/^\d+(\.\d{1,2})?$/.test(amountText) ||
-            !Number.isFinite(Number(amountText)) ||
-            Number(amountText) <= 0
-        ) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Deposit amount must be a valid positive number with at most two decimal places.'
-            });
-        }
+            if (
+                !/^\d+(\.\d{1,2})?$/.test(amountText) ||
+                !Number.isFinite(Number(amountText)) ||
+                Number(amountText) <= 0
+            ) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Deposit amount must be a valid positive number with at most two decimal places.'
+                });
+            }
 
-        // 3. Get a database connection.
-        client = await pool.connect();
+            // 3. Get a database connection.
+            client = await pool.connect();
 
-        // 4. Start the database transaction.
-        await client.query('BEGIN');
-        transactionStarted = true;
+            // 4. Start the database transaction.
+            await client.query('BEGIN');
+            transactionStarted = true;
 
-        // 5. Find and lock the account.
-        const accountResult = await client.query(
-            `SELECT account_id, status
-             FROM bank_accounts
-             WHERE account_id = $1
-             FOR UPDATE`,
-            [id]
-        );
+            // 5. Find and lock the account.
+            const accountResult = await client.query(
+                `SELECT account_id, status
+                FROM bank_accounts
+                WHERE account_id = $1
+                FOR UPDATE`,
+                [id]
+            );
 
-        if (accountResult.rows.length === 0) {
+            if (accountResult.rows.length === 0) {
+                await client.query('ROLLBACK');
+                transactionStarted = false;
+
+                return res.status(404).json({
+                    status: 'error',
+                    message: 'Account not found.'
+                });
+            }
+
+            const account = accountResult.rows[0];
+
+            // 6. Allow deposits only into active accounts.
+            if (account.status !== 'ACTIVE') {
             await client.query('ROLLBACK');
             transactionStarted = false;
-
-            return res.status(404).json({
-                status: 'error',
-                message: 'Account not found.'
-            });
-        }
-
-        const account = accountResult.rows[0];
-
-        // 6. Allow deposits only into active accounts.
-         if (account.status !== 'ACTIVE') {
-           await client.query('ROLLBACK');
-           transactionStarted = false;
-  
-          return res.status(409).json({
-          status: 'error',
-          message: 'Deposits are allowed only into active accounts.'
-         });
-      }
-
-        // 7. Update the account balance.
-        const balanceResult = await client.query(
-            `UPDATE bank_accounts
-             SET balance = balance + $1
-             WHERE account_id = $2
-             RETURNING *`,
-            [amountText, id]
-        );
-
-        // 8. Record the deposit in transaction history.
-        const transactionResult = await client.query(
-            `INSERT INTO transactions
-                (account_id, transaction_type, amount, status)
-             VALUES ($1, 'DEPOSIT', $2, 'COMPLETED')
-             RETURNING *`,
-            [id, amountText]
-        );
-       // 9. Record the deposit audit event.
-        await createAuditLog(client, {
-            user_id: req.user.userId,
-            actor_role: req.user.role,
-            action: 'DEPOSIT_COMPLETED',
-            entity_type: 'BANK_ACCOUNT',
-            entity_id: id,
-            result: 'SUCCESS',
-            details: {
-                account_id: id,
-                amount: amountText,
-                transaction_id: transactionResult.rows[0].transaction_id
-            },
-            ip_address: req.ip,
-            user_agent: req.get('user-agent') || null
-        });
-        // 10. Commit all withdrawal related changes.
-      await client.query('COMMIT');
-        transactionStarted = false;
-
-        // 11. Return the result.
-        return res.status(201).json({
-            status: 'success',
-            message: 'Deposit completed successfully.',
-            data: {
-                account: balanceResult.rows[0],
-                transaction: transactionResult.rows[0]
-            }
-        });
-
-    } catch (error) {
-        // Roll back if a database operation fails.
-        if (client && transactionStarted) {
-            try {
-                await client.query('ROLLBACK');
-            } catch (rollbackError) {
-                console.error('Rollback failed:', rollbackError.message);
-            }
-        }
-
-        console.error('Failed to process deposit:', error.message);
-
-        if (error.code === '22003') {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Deposit amount exceeds the permitted range.'
-            });
-        }
-
-        return res.status(500).json({
+    
+            return res.status(409).json({
             status: 'error',
-            message: 'Internal server error.'
-        });
-
-    } finally {
-        // Return the connection to the pool.
-        if (client) {
-            client.release();
+            message: 'Deposits are allowed only into active accounts.'
+            });
         }
-    }
+
+            // 7. Update the account balance.
+            const balanceResult = await client.query(
+                `UPDATE bank_accounts
+                SET balance = balance + $1
+                WHERE account_id = $2
+                RETURNING *`,
+                [amountText, id]
+            );
+
+            // 8. Record the deposit in transaction history.
+            const transactionResult = await client.query(
+                `INSERT INTO transactions
+                    (account_id, transaction_type, amount, status)
+                VALUES ($1, 'DEPOSIT', $2, 'COMPLETED')
+                RETURNING *`,
+                [id, amountText]
+            );
+        // 9. Record the deposit audit event.
+            await createAuditLog(client, {
+                user_id: req.user.userId,
+                actor_role: req.user.role,
+                action: 'DEPOSIT_COMPLETED',
+                entity_type: 'BANK_ACCOUNT',
+                entity_id: id,
+                result: 'SUCCESS',
+                details: {
+                    account_id: id,
+                    amount: amountText,
+                    transaction_id: transactionResult.rows[0].transaction_id
+                },
+                ip_address: req.ip,
+                user_agent: req.get('user-agent') || null
+            });
+            // 10. Commit all withdrawal related changes.
+        await client.query('COMMIT');
+            transactionStarted = false;
+
+            // 11. Return the result.
+            return res.status(201).json({
+                status: 'success',
+                message: 'Deposit completed successfully.',
+                data: {
+                    account: balanceResult.rows[0],
+                    transaction: transactionResult.rows[0]
+                }
+            });
+
+            } catch (error) {
+                // Roll back if a database operation fails.
+                if (client && transactionStarted) {
+                    try {
+                        await client.query('ROLLBACK');
+                    } catch (rollbackError) {
+                        console.error('Rollback failed:', rollbackError.message);
+                    }
+                }
+
+                if (error.code === '22003') {
+                    return res.status(400).json({
+                        status: 'error',
+                        message: 'Deposit amount exceeds the permitted range.'
+                    });
+                }
+
+                next(error);
+            } finally {
+                // Return the connection to the pool.
+                if (client) {
+                    client.release();
+             }
+        }
 }
 //........withdraw from an account........!!!!
 
 
-async function withdraw(req, res) {
+async function withdraw(req, res, next) {
     let client;
     let transactionStarted = false;
 
     try {
+        
         const { id } = req.params;
         const { amount } = req.body ?? {};
 
@@ -580,12 +559,7 @@ async function withdraw(req, res) {
             }
         }
 
-        console.error('Failed to process withdrawal:', error.message);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+       next(error);
 
     } finally {
         if (client) {
@@ -596,8 +570,9 @@ async function withdraw(req, res) {
 
 //.....check availabe Balance........
 
-async function checkBalance(req, res) {
+async function checkBalance(req, res, next) {
     try {
+    
         const { id } = req.params;
 
         // 1. Validate account ID.
@@ -631,17 +606,12 @@ async function checkBalance(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to retrieve account balance:', error.message);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 //....Transaction history can be implemented here ......
 
-async function getAccountTransactions(req, res) {
+async function getAccountTransactions(req, res, next) {
     try {
         const { id } = req.params;
 
@@ -685,20 +655,20 @@ async function getAccountTransactions(req, res) {
         });
 
     } catch (error) {
-        console.error(
-            'Failed to retrieve account transactions:',
-            error.message
-        );
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 //.......A customer bank account summarry.....
-async function getAccountSummary(req, res) {
+async function getAccountSummary(req, res, next) {
     const { id } = req.params;
+
+            // Validate account ID.
+        if (!/^[1-9]\d*$/.test(id)) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid account ID.'
+            });
+        }
 
     try {
         const result = await pool.query(
@@ -761,18 +731,13 @@ async function getAccountSummary(req, res) {
         });
 
     } catch (error) {
-        console.error('Failed to retrieve account summary:', error.message);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
     }
 }
 //.......A customer bank account statement.....
 
 
-async function getAccountStatement(req, res) {
+async function getAccountStatement(req, res, next) {
     const { id } = req.params;
     const { from, to } = req.query;
 
@@ -818,9 +783,10 @@ async function getAccountStatement(req, res) {
         });
     }
 
-    const client = await pool.connect();
+    let client;
 
     try {
+        client = await pool.connect();
         // Retrieve account information
         const accountResult = await client.query(
             `SELECT account_id, account_number, account_type,
@@ -912,15 +878,12 @@ const closingBalance = closingResult.rows[0].closing_balance;
         });
 
     } catch (error) {
-        console.error('Failed to retrieve account statement:', error);
-
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error.'
-        });
+        next(error);
 
     } finally {
-        client.release();
+        if (client) {
+            client.release();
+        }
     }
 }
 
