@@ -87,7 +87,7 @@ async function createAccount(req, res, next) {
 //........getAllAccounts........!!!!
 async function getAllAccounts(req, res, next) {
     try {
-        const { status, account_type, customer_id, account_number } = req.query;
+        const { status, account_type, customer_id, search } = req.query;
 
         const validStatuses = ['ACTIVE', 'FROZEN', 'CLOSED'];
         const order = (req.query.order || 'ASC').toUpperCase();
@@ -157,14 +157,14 @@ async function getAllAccounts(req, res, next) {
             WHERE ($1::VARCHAR IS NULL OR status = $1)
             AND ($2::VARCHAR IS NULL OR account_type = $2)
             AND ($3::BIGINT IS NULL OR customer_id = $3)
-            AND ($4::VARCHAR IS NULL OR account_number LIKE $4)
+            AND ($4::VARCHAR IS NULL OR account_number ILIKE $4)
             ORDER BY ${sortBy} ${order}
             LIMIT $5 OFFSET $6`,
             [
                 status || null,
                 account_type || null,
                 customer_id || null,
-                account_number ? `%${account_number}%` : null,
+                search ? `%${search.trim()}%` : null,
                 limit,
                 offset
             ]
@@ -177,12 +177,12 @@ async function getAllAccounts(req, res, next) {
             WHERE ($1::VARCHAR IS NULL OR status = $1)
             AND ($2::VARCHAR IS NULL OR account_type = $2)
             AND ($3::BIGINT IS NULL OR customer_id = $3)
-            AND ($4::VARCHAR IS NULL OR account_number LIKE $4)`,
+            AND ($4::VARCHAR IS NULL OR account_number ILIKE $4)`,
             [
                 status || null,
                 account_type || null,
                 customer_id || null,
-                account_number ? `%${account_number}%` : null
+                search ? `%${search.trim()}%` : null
             ]
         );
         const totalRecords = Number(countResult.rows[0].count);
