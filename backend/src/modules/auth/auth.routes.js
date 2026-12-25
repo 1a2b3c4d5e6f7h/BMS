@@ -10,7 +10,7 @@ const { authenticateToken } = require('./auth.middleware');
 router.post('/register', register);
 router.post('/login', login);
 router.post('/logout', authenticateToken, logout);
-router.post('/logoutAll', authenticateToken, logoutAll);
+router.post('/logout-All', authenticateToken, logoutAll);
 router.get('/me', authenticateToken, (req, res) => {
     res.status(200).json({
         status: 'success',

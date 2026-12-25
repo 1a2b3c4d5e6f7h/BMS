@@ -293,7 +293,7 @@ async function login(req, res, next) {
                 },
                 process.env.JWT_SECRET,
                 {
-                    expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m'
+                    expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '6h'
                 }
             );
             await client.query('COMMIT'); 

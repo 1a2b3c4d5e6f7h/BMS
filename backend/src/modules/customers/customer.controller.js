@@ -4,8 +4,10 @@ async function getAllCustomers(req, res, next) {
         const result = await pool.query('SELECT * FROM customers ORDER BY customer_id');
         res.status(200).json({
             status: 'success',
-            count: result.rows.length,
-            data: result.rows
+            data: {
+        items: result.rows,
+        count: result.rows.length
+    }
         });
     } catch (error) {
          next(error);

@@ -189,16 +189,18 @@ async function getAllAccounts(req, res, next) {
         const totalPages = Math.ceil(totalRecords / limit);
         //......
 
-        return res.status(200).json({
+            return res.status(200).json({
             status: 'success',
-            pagination: {
-                currentPage: page,
-                limit: limit,
-                totalRecords: totalRecords,
-                totalPages: totalPages
-            },
-            count: result.rows.length,
-            data: result.rows
+            data: {
+                items: result.rows,
+                pagination: {
+                    currentPage: page,
+                    limit,
+                    totalRecords,
+                    totalPages
+                },
+                count: result.rows.length
+            }
         });
 
             } catch (error) {
@@ -639,7 +641,7 @@ async function getAccountTransactions(req, res, next) {
         }
 
         // 3. Retrieve account transaction history.
-        const transactionResult = await pool.query(
+        const result = await pool.query(
             `SELECT *
              FROM transactions
              WHERE account_id = $1
@@ -650,8 +652,10 @@ async function getAccountTransactions(req, res, next) {
         // 4. Return transaction history.
         return res.status(200).json({
             status: 'success',
-            count: transactionResult.rows.length,
-            data: transactionResult.rows
+            data: {
+                items: result.rows,
+                count: result.rows.length
+            }
         });
 
     } catch (error) {
